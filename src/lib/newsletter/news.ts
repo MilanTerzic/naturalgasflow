@@ -24,6 +24,11 @@ export const NEWS_QUERIES: Array<{ key: string; q: string }> = [
 export const NEWS_MAX_AGE_HOURS = 72;
 export const NEWS_MAX_ITEMS = 30;
 
+/** Fallback feed when Google News does not answer (Bing News RSS, same query). */
+export function bingNewsUrl(q: string): string {
+  return `https://www.bing.com/news/search?q=${encodeURIComponent(q)}&format=rss&qft=interval%3d%228%22`;
+}
+
 export function newsUrl(q: string): string {
   const query = `${q} when:3d`;
   return `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-US&gl=US&ceid=US:en`;
@@ -62,13 +67,19 @@ export function parseRss(xml: string, query: string): Array<Omit<Headline, "id">
     let title = tag(body, "title");
     const link = tag(body, "link");
     const pub = tag(body, "pubDate");
-    const source = tag(body, "source");
+    const source = tag(body, "source") ?? tag(body, "News:Source");
     if (!title || !link || !/^https?:\/\//.test(link) || !pub) continue;
     const t = Date.parse(pub);
     if (!Number.isFinite(t)) continue;
     // Google News appends " - Source" to the title.
     if (source && title.endsWith(` - ${source}`)) title = title.slice(0, -(source.length + 3));
-    out.push({ title, source, link, published: new Date(t).toISOString(), query });
+    out.push({
+      title: title.slice(0, 300),
+      source: source ? source.slice(0, 80) : null,
+      link,
+      published: new Date(t).toISOString(),
+      query,
+    });
   }
   return out;
 }
@@ -128,12 +139,13 @@ export function joinRatings(
   const order = { high: 0, medium: 1, low: 2 } as const;
   return ratings
     .filter((r) => byId.has(r.id) && !used.has(r.id) && used.add(r.id))
+    .slice(0, 10)
     .map((r) => ({
       ...byId.get(r.id)!,
-      hubs: r.hubs,
+      hubs: [...new Set(r.hubs)].slice(0, 3),
       direction: r.direction,
       impact: r.impact,
-      why: r.why,
+      why: r.why.slice(0, 260),
     }))
     .sort((a, b) => order[a.impact] - order[b.impact] || (a.published < b.published ? 1 : -1));
 }

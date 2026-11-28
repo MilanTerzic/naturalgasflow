@@ -850,7 +850,9 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     nomsQ.isError ? "MET nominations" : null,
     fxQ.isError || fxQ.data?.error ? "EUR/HUF/RSD rates" : null,
     arbA.status.historyError ? "stored BGH/CEEGEX price history" : null,
-    newsQ.isError || newsQ.data?.error ? "AI news brief" : null,
+    newsQ.isError || newsQ.data?.error
+      ? `AI news brief (${newsQ.data?.error ?? (newsQ.error instanceof Error ? newsQ.error.message : "error")})`
+      : null,
   ].filter((x): x is string => !!x);
 
   // Keep today's D+1 expectation for tomorrow's check (the server ignores test dates).
