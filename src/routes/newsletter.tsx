@@ -51,10 +51,13 @@ import { useArbitrageData } from "@/components/arbitrage/useArbitrageData";
 import { NewsletterArbAnalytics } from "@/components/arbitrage/NewsletterArbAnalytics";
 import { arbDigest, digestSentences } from "@/lib/gas/arb/digest";
 import { arbitrageWatch } from "@/lib/gas/arb/watch";
+import { boardFacts, forecastRow, moveRow, spreadSeries } from "@/lib/gas/arb/board";
+import { NewsBriefView, PriceBoard } from "@/components/arbitrage/NewsletterPriceBoard";
 import type { FlowPointName } from "@/lib/gas/types";
 import {
   checkNewsletterToken,
   listNewsletterD1Forecasts,
+  newsletterNewsBrief,
   listNewsletterMetNominations,
   saveNewsletterD1Forecast,
 } from "@/lib/newsletter/newsletter.functions";
@@ -464,11 +467,87 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     [arbA.rows, arbA.openProbs, spreadBundle],
   );
 
+  // Price moves and model forecasts beside the arbitrage table (same series and models).
+  const FORECAST_STEPS = [1, 3, 7];
+  const board = useMemo(() => {
+    const pts = (h: "BGH" | "CEEGEX" | "CEGH" | "TTF") =>
+      (arbA.series[h] ?? []).map((p) => ({ date: p.date, price: p.price }));
+    const moves = [
+      moveRow("BGH", pts("BGH")),
+      moveRow("CEEGEX", pts("CEEGEX")),
+      moveRow("CEGH", pts("CEGH")),
+      moveRow("TTF", pts("TTF")),
+      ...(
+        [
+          ["CEEGEX − BGH", spreadSeries(pts("CEEGEX"), pts("BGH"))],
+          ["BGH − TTF", spreadSeries(pts("BGH"), pts("TTF"))],
+          ["CEEGEX − TTF", spreadSeries(pts("CEEGEX"), pts("TTF"))],
+        ] as const
+      ).map(([label, xs]) => {
+        const r = moveRow(label, [...xs]);
+        return r && { ...r, spread: true };
+      }),
+    ].filter((r): r is NonNullable<typeof r> => r !== null);
+    const lastOf = (h: "BGH" | "CEEGEX") => {
+      const xs = arbA.series[h] ?? [];
+      const p = xs[xs.length - 1];
+      return p ? { date: p.date, price: p.price } : null;
+    };
+    const lastRow = arbA.rows[arbA.rows.length - 1];
+    const fRow = (
+      label: string,
+      t: "BGH" | "CEEGEX" | "spread",
+      last: ReturnType<typeof lastOf>,
+    ) => {
+      const b = arbA.forecasts[t];
+      return forecastRow(label, last, b?.result.ensemble, FORECAST_STEPS, {
+        skill: b?.result.scores.find((x) => x.id === "ensemble")?.skill ?? null,
+        ta: b?.score ?? null,
+      });
+    };
+    const forecasts = [
+      fRow("BGH day-ahead", "BGH", lastOf("BGH")),
+      fRow("CEEGEX day-ahead", "CEEGEX", lastOf("CEEGEX")),
+      fRow(
+        "Spread CEEGEX − BGH",
+        "spread",
+        lastRow ? { date: lastRow.date, price: lastRow.spread } : null,
+      ),
+    ];
+    return { moves, forecasts, months: arbA.outlook.outlook.slice(0, 2) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arbA.series, arbA.rows, arbA.forecasts, arbA.outlook]);
+
+  // AI news brief: runs once the price analytics are in, so Gemini sees the same numbers.
+  const arbReady = arbA.status.settled || arbGrace;
+  const newsFacts = useMemo(
+    () =>
+      boardFacts(
+        board.moves,
+        board.forecasts,
+        digest ? digestSentences(digest).map((l) => `- ${l}`) : [],
+      ),
+    [board, digest],
+  );
+  const newsQ = useQuery({
+    ...QUERY,
+    retry: 0,
+    queryKey: ["nl-news", today],
+    enabled: arbReady,
+    queryFn: () =>
+      deadline(
+        newsletterNewsBrief({ data: { token, day: today, facts: newsFacts } }),
+        3 * MIN,
+        "News brief",
+      ),
+  });
+
   const all = [flowsQ, allocQ, tempsQ, regionalQ, netQ, pricesQ, rbpQ, storageQ, nomsQ, fxQ, d1sQ];
   const settled =
     all.every((q) => q.isSuccess || q.isError) &&
     huStorage.settled &&
-    (arbA.status.settled || arbGrace);
+    arbReady &&
+    (newsQ.isSuccess || newsQ.isError);
 
   // ---------------------------------------------------------------- derived data
   const flows = useMemo(
@@ -694,7 +773,14 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     arbPrices.BGH.some((x) => x.date === d) && arbPrices.CEEGEX.some((x) => x.date === d);
   const arbDay = bothOn(deliveryDay) ? deliveryDay : bothOn(today) ? today : deliveryDay;
   const arb = computeAll(arbDay, arbPrices, fxQ.data?.fx ?? null);
-  const arbLines = [...arbitrageSentences(arb), ...digestSentences(digest)];
+  const newsView = newsQ.data?.overall;
+  const arbLines = [
+    ...arbitrageSentences(arb),
+    ...digestSentences(digest),
+    ...(newsView
+      ? [`AI news view (Gemini, ${newsView.confidence} confidence): ${newsView.headline}`]
+      : []),
+  ];
   const check = d1Check(
     d1sQ.data?.rows.find((r) => r.forecast_for === flowDay) ?? null,
     flowDay,
@@ -763,6 +849,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     nomsQ.isError ? "MET nominations" : null,
     fxQ.isError || fxQ.data?.error ? "EUR/HUF/RSD rates" : null,
     arbA.status.historyError ? "stored BGH/CEEGEX price history" : null,
+    newsQ.isError || newsQ.data?.error ? "AI news brief" : null,
   ].filter((x): x is string => !!x);
 
   // Keep today's D+1 expectation for tomorrow's check (the server ignores test dates).
@@ -1095,6 +1182,19 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       </Section>
 
       <Section
+        shot="price-outlook"
+        title="Price Moves & Forecasts"
+        subtitle={`Day-ahead €/MWh · moves vs previous day, 7 and 30 days · forecasts = Arbitrage-tab ensemble (random walk, mean reversion, damped trend, fundamentals) with 80% band, skill vs random walk at the last horizon · 2021–23 crisis excluded from training · TTF falls back to the front-month settlement where day-ahead history is missing`}
+      >
+        <PriceBoard
+          moves={board.moves}
+          forecasts={board.forecasts}
+          steps={FORECAST_STEPS}
+          months={board.months}
+        />
+      </Section>
+
+      <Section
         shot="arbitrage-analytics"
         title="HU ↔ BG Arbitrage Analytics"
         subtitle={`CEEGEX − BGH day-ahead spread vs transport break-even via Serbia (Gastrans) · last 90 days and 7-day outlook · €/MWh${digest ? ` · latest ${digest.day}` : ""}`}
@@ -1116,6 +1216,24 @@ function Newsletter({ today, token }: { today: string; token: string }) {
             Stored price history unavailable ({arbA.status.historyError}); figures use only the days
             the live feeds still serve.
           </p>
+        )}
+      </Section>
+
+      <Section
+        shot="news-brief"
+        title="Market News & AI View"
+        subtitle="Last 72 h of corridor headlines rated by Gemini for price impact on BGH / CEEGEX / CEGH / TTF and supply into Serbia, together with the price moves and forecasts above"
+      >
+        {newsQ.data ? (
+          <NewsBriefView brief={newsQ.data} />
+        ) : (
+          <Unavailable>
+            AI news brief unavailable
+            {newsQ.error
+              ? ` (${newsQ.error instanceof Error ? newsQ.error.message : "error"})`
+              : ""}
+            .
+          </Unavailable>
         )}
       </Section>
 
