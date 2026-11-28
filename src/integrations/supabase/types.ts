@@ -47,6 +47,39 @@ export type Database = {
         }
         Relationships: []
       }
+      arbitrage_forecasts: {
+        Row: {
+          hi: number
+          lo: number
+          made_on: string
+          model: string
+          p50: number
+          series: string
+          target_date: string
+          updated_at: string
+        }
+        Insert: {
+          hi: number
+          lo: number
+          made_on: string
+          model: string
+          p50: number
+          series: string
+          target_date: string
+          updated_at?: string
+        }
+        Update: {
+          hi?: number
+          lo?: number
+          made_on?: string
+          model?: string
+          p50?: number
+          series?: string
+          target_date?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       dashboard_settings: {
         Row: {
           bih_share: number
@@ -122,6 +155,36 @@ export type Database = {
         }
         Relationships: []
       }
+      hub_price_history: {
+        Row: {
+          delivery_date: string
+          fetched_at: string
+          final: boolean
+          hub: string
+          label: string | null
+          price_eur_mwh: number
+          source: string
+        }
+        Insert: {
+          delivery_date: string
+          fetched_at?: string
+          final: boolean
+          hub: string
+          label?: string | null
+          price_eur_mwh: number
+          source?: string
+        }
+        Update: {
+          delivery_date?: string
+          fetched_at?: string
+          final?: boolean
+          hub?: string
+          label?: string | null
+          price_eur_mwh?: number
+          source?: string
+        }
+        Relationships: []
+      }
       met_hu_nominations: {
         Row: {
           created_at: string
@@ -146,6 +209,36 @@ export type Database = {
           updated_at?: string
           updated_by?: string | null
           updated_by_email?: string
+        }
+        Relationships: []
+      }
+      newsletter_d1_forecasts: {
+        Row: {
+          demand_mcm: number | null
+          forecast_for: string
+          kkd_booked_mcm: number | null
+          made_on: string
+          net_mcm: number
+          temperature_c: number | null
+          updated_at: string
+        }
+        Insert: {
+          demand_mcm?: number | null
+          forecast_for: string
+          kkd_booked_mcm?: number | null
+          made_on: string
+          net_mcm: number
+          temperature_c?: number | null
+          updated_at?: string
+        }
+        Update: {
+          demand_mcm?: number | null
+          forecast_for?: string
+          kkd_booked_mcm?: number | null
+          made_on?: string
+          net_mcm?: number
+          temperature_c?: number | null
+          updated_at?: string
         }
         Relationships: []
       }
