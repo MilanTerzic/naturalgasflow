@@ -84,3 +84,25 @@ test("outlook peaks, skill and technical label", () => {
   );
   assert.equal(arbDigest(rows).taScore, null);
 });
+
+test("outlook sentence drops directions below 5% instead of printing 0%", () => {
+  const rows = Array.from({ length: 20 }, (_, i) => row(addDays("2026-11-01", i), 0));
+  const pt = (date, pB, pH) => ({
+    date,
+    spread: { date, p50: 0, lo: -1, hi: 1 },
+    costBgHu: 5,
+    costHuBg: 5,
+    pBgHu: pB,
+    pHuBg: pH,
+  });
+  const one = digestSentences(arbDigest(rows, { outlook: [pt("2026-12-05", 0.001, 0.33)] }));
+  assert.equal(
+    one[1],
+    "Arbitrage outlook (next 1 days): window probability up to 33% HU→BG (2026-12-05); the other direction below 5%.",
+  );
+  const none = digestSentences(arbDigest(rows, { outlook: [pt("2026-12-05", 0.01, 0.02)] }));
+  assert.equal(
+    none[1],
+    "Arbitrage outlook (next 1 days): window probability below 5% in both directions.",
+  );
+});

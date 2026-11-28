@@ -164,9 +164,23 @@ export function digestSentences(d: ArbDigest | null): string[] {
     );
   }
   out.push(`${parts.join("; ")}.`);
-  if (d.peakBgHu && d.peakHuBg)
+  if (d.peakBgHu && d.peakHuBg) {
+    const parts = (
+      [
+        ["BG→HU", d.peakBgHu],
+        ["HU→BG", d.peakHuBg],
+      ] as const
+    )
+      .filter(([, p]) => p.p >= 0.05)
+      .map(([dir, p]) => `${pc(p.p)} ${dir} (${p.date})`);
+    const head = `Arbitrage outlook (next ${d.outlook.length} days): window probability`;
     out.push(
-      `Arbitrage outlook (next ${d.outlook.length} days): window probability up to ${pc(d.peakBgHu.p)} BG→HU (${d.peakBgHu.date}) and ${pc(d.peakHuBg.p)} HU→BG (${d.peakHuBg.date}).`,
+      parts.length === 2
+        ? `${head} up to ${parts.join(" and ")}.`
+        : parts.length === 1
+          ? `${head} up to ${parts[0]}; the other direction below 5%.`
+          : `${head} below 5% in both directions.`,
     );
+  }
   return out;
 }

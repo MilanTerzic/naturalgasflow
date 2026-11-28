@@ -120,3 +120,29 @@ test("forecast rows pick horizon steps and facts list only shown numbers", () =>
   assert.match(facts, /CEEGEX: last n\/a \(n\/a\); n\/a; n\/a; n\/a/);
   assert.ok(facts.endsWith("- extra"));
 });
+
+test("Bing News RSS fallback: source tag, URL, and rating limits enforced in code", async () => {
+  const { bingNewsUrl } = await import("../src/lib/newsletter/news.ts");
+  const xml = `<rss xmlns:News="https://www.bing.com/news/search?q=x&amp;format=rss"><channel>
+<item><title>Gastrans books more capacity</title><link>https://www.bing.com/news/apiclick.aspx?url=x</link><pubDate>Fri, 27 Nov 2026 10:00:00 GMT</pubDate><News:Source>SeeNews</News:Source></item>
+</channel></rss>`;
+  const items = parseRss(xml, "Serbia");
+  assert.equal(items.length, 1);
+  assert.equal(items[0].source, "SeeNews");
+  assert.match(
+    bingNewsUrl("Gastrans"),
+    /^https:\/\/www\.bing\.com\/news\/search\?q=Gastrans&format=rss/,
+  );
+  const sel = selectHeadlines(items, new Date("2026-11-28T00:00:00Z"));
+  const out = joinRatings(sel, [
+    {
+      id: 1,
+      hubs: ["BGH", "BGH", "TTF", "CEGH", "CEEGEX"],
+      direction: "neutral",
+      impact: "low",
+      why: "x".repeat(500),
+    },
+  ]);
+  assert.deepEqual(out[0].hubs, ["BGH", "TTF", "CEGH"]);
+  assert.equal(out[0].why.length, 260);
+});
