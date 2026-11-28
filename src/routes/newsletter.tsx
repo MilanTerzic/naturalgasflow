@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { pageMetadata } from "@/lib/page-metadata";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   Area,
   CartesianGrid,
@@ -47,10 +47,17 @@ import {
   type RouteResult,
 } from "@/lib/gas/arbitrage";
 import { GASTRANS_FUEL } from "@/lib/gas/tariffs/data";
+import { useArbitrageData } from "@/components/arbitrage/useArbitrageData";
+import { NewsletterArbAnalytics } from "@/components/arbitrage/NewsletterArbAnalytics";
+import { arbDigest, digestSentences } from "@/lib/gas/arb/digest";
+import { arbitrageWatch } from "@/lib/gas/arb/watch";
+import { boardFacts, forecastRow, moveRow, spreadSeries } from "@/lib/gas/arb/board";
+import { NewsBriefView, PriceBoard } from "@/components/arbitrage/NewsletterPriceBoard";
 import type { FlowPointName } from "@/lib/gas/types";
 import {
   checkNewsletterToken,
   listNewsletterD1Forecasts,
+  newsletterNewsBrief,
   listNewsletterMetNominations,
   saveNewsletterD1Forecast,
 } from "@/lib/newsletter/newsletter.functions";
@@ -438,8 +445,109 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       }),
   });
 
+  // HU ↔ BG arbitrage analytics: same history, models and tariffs as the Arbitrage tab.
+  // Weather/storage drivers get a grace period; after it the section renders with what
+  // arrived (the forecast then runs without the missing drivers and says so).
+  const arbA = useArbitrageData({ excludeCrisis: true, today });
+  const [arbGrace, setArbGrace] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setArbGrace(true), 4 * MIN);
+    return () => clearTimeout(t);
+  }, []);
+  const spreadBundle = arbA.forecasts.spread;
+  const digest = useMemo(
+    () =>
+      arbDigest(arbA.rows, {
+        outlook: arbA.openProbs,
+        horizon: 7,
+        signals: spreadBundle?.signals,
+        taScore: spreadBundle?.score ?? null,
+        skill: spreadBundle?.result.scores.find((x) => x.id === "ensemble")?.skill ?? null,
+      }),
+    [arbA.rows, arbA.openProbs, spreadBundle],
+  );
+
+  // Price moves and model forecasts beside the arbitrage table (same series and models).
+  const FORECAST_STEPS = [1, 3, 7];
+  const board = useMemo(() => {
+    const pts = (h: "BGH" | "CEEGEX" | "CEGH" | "TTF") =>
+      (arbA.series[h] ?? []).map((p) => ({ date: p.date, price: p.price }));
+    const moves = [
+      moveRow("BGH", pts("BGH")),
+      moveRow("CEEGEX", pts("CEEGEX")),
+      moveRow("CEGH", pts("CEGH")),
+      moveRow("TTF", pts("TTF")),
+      ...(
+        [
+          ["CEEGEX − BGH", spreadSeries(pts("CEEGEX"), pts("BGH"))],
+          ["BGH − TTF", spreadSeries(pts("BGH"), pts("TTF"))],
+          ["CEEGEX − TTF", spreadSeries(pts("CEEGEX"), pts("TTF"))],
+        ] as const
+      ).map(([label, xs]) => {
+        const r = moveRow(label, [...xs]);
+        return r && { ...r, spread: true };
+      }),
+    ].filter((r): r is NonNullable<typeof r> => r !== null);
+    const lastOf = (h: "BGH" | "CEEGEX") => {
+      const xs = arbA.series[h] ?? [];
+      const p = xs[xs.length - 1];
+      return p ? { date: p.date, price: p.price } : null;
+    };
+    const lastRow = arbA.rows[arbA.rows.length - 1];
+    const fRow = (
+      label: string,
+      t: "BGH" | "CEEGEX" | "spread",
+      last: ReturnType<typeof lastOf>,
+    ) => {
+      const b = arbA.forecasts[t];
+      return forecastRow(label, last, b?.result.ensemble, FORECAST_STEPS, {
+        skill: b?.result.scores.find((x) => x.id === "ensemble")?.skill ?? null,
+        ta: b?.score ?? null,
+      });
+    };
+    const forecasts = [
+      fRow("BGH day-ahead", "BGH", lastOf("BGH")),
+      fRow("CEEGEX day-ahead", "CEEGEX", lastOf("CEEGEX")),
+      fRow(
+        "Spread CEEGEX − BGH",
+        "spread",
+        lastRow ? { date: lastRow.date, price: lastRow.spread } : null,
+      ),
+    ];
+    return { moves, forecasts, months: arbA.outlook.outlook.slice(0, 2) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arbA.series, arbA.rows, arbA.forecasts, arbA.outlook]);
+
+  // AI news brief: runs once the price analytics are in, so Gemini sees the same numbers.
+  const arbReady = arbA.status.settled || arbGrace;
+  const newsFacts = useMemo(
+    () =>
+      boardFacts(
+        board.moves,
+        board.forecasts,
+        digest ? digestSentences(digest).map((l) => `- ${l}`) : [],
+      ),
+    [board, digest],
+  );
+  const newsQ = useQuery({
+    ...QUERY,
+    retry: 0,
+    queryKey: ["nl-news", today],
+    enabled: arbReady,
+    queryFn: () =>
+      deadline(
+        newsletterNewsBrief({ data: { token, day: today, facts: newsFacts } }),
+        3 * MIN,
+        "News brief",
+      ),
+  });
+
   const all = [flowsQ, allocQ, tempsQ, regionalQ, netQ, pricesQ, rbpQ, storageQ, nomsQ, fxQ, d1sQ];
-  const settled = all.every((q) => q.isSuccess || q.isError) && huStorage.settled;
+  const settled =
+    all.every((q) => q.isSuccess || q.isError) &&
+    huStorage.settled &&
+    arbReady &&
+    (newsQ.isSuccess || newsQ.isError);
 
   // ---------------------------------------------------------------- derived data
   const flows = useMemo(
@@ -665,14 +773,30 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     arbPrices.BGH.some((x) => x.date === d) && arbPrices.CEEGEX.some((x) => x.date === d);
   const arbDay = bothOn(deliveryDay) ? deliveryDay : bothOn(today) ? today : deliveryDay;
   const arb = computeAll(arbDay, arbPrices, fxQ.data?.fx ?? null);
-  const arbLines = arbitrageSentences(arb);
+  const newsView = newsQ.data?.overall;
+  const arbLines = [
+    ...arbitrageSentences(arb),
+    ...digestSentences(digest),
+    ...(newsView
+      ? [`AI news view (Gemini, ${newsView.confidence} confidence): ${newsView.headline}`]
+      : []),
+  ];
   const check = d1Check(
     d1sQ.data?.rows.find((r) => r.forecast_for === flowDay) ?? null,
     flowDay,
     net.net,
   );
   const checkLine = d1CheckSentence(check);
-  const alerts = buildAlerts({
+  // Early warnings on top of the day-ahead threshold: cheapest route into Serbia switching,
+  // transit routes closing in or near break-even, and the 7-day window outlook.
+  const arbWatch = arbitrageWatch({
+    today: arb,
+    history: arbA.rows.map((r) => ({ date: r.date, bgh: r.bgh, ceegex: r.ceegex })),
+    fx: fxQ.data?.fx ?? null,
+    peakBgHu: digest?.peakBgHu ?? null,
+    peakHuBg: digest?.peakHuBg ?? null,
+  });
+  const baseAlerts = buildAlerts({
     flowDay,
     borderPoints: CORRIDORS.filter((c) => c.group === "serbia").map((c) => ({
       name: c.name,
@@ -692,6 +816,9 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       .map((r) => ({ short: r.route.short, netMargin: r.netMargin!, day: r.deliveryDay })),
     priceDays,
   });
+  const alerts = [...baseAlerts, ...arbWatch].sort((a, b) =>
+    a.level === b.level ? 0 : a.level === "high" ? -1 : 1,
+  );
   const withD1 = d1Line
     ? (() => {
         const at = baseSummary.findIndex((l) => l.startsWith("Serbian demand forecast"));
@@ -721,6 +848,8 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     huStorage.error ? "Srbijagas HU storage" : null,
     nomsQ.isError ? "MET nominations" : null,
     fxQ.isError || fxQ.data?.error ? "EUR/HUF/RSD rates" : null,
+    arbA.status.historyError ? "stored BGH/CEEGEX price history" : null,
+    newsQ.isError || newsQ.data?.error ? "AI news brief" : null,
   ].filter((x): x is string => !!x);
 
   // Keep today's D+1 expectation for tomorrow's check (the server ignores test dates).
@@ -886,6 +1015,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
               <th colSpan={4} className="border-b pb-1 text-center font-medium">
                 Capacity, mcm/d
               </th>
+              <th />
             </tr>
             <tr className="whitespace-nowrap">
               <th className="py-1.5 text-left">Point</th>
@@ -897,6 +1027,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
               <th className="py-1.5 text-right">Booked</th>
               <th className="py-1.5 text-right">Booked %</th>
               <th className="py-1.5 text-right">Util.</th>
+              <th className="py-1.5 text-left">Flow vs tech. 14d</th>
             </tr>
           </thead>
           <tbody>
@@ -929,6 +1060,11 @@ function Newsletter({ today, token }: { today: string; token: string }) {
                   <td className={cell}>{n2(v?.booked)}</td>
                   <td className={cell}>{pct(bookedPct)}</td>
                   <td className={`${cell} font-semibold`}>{pct(util)}</td>
+                  <td className="border-t py-2">
+                    {corridor && (
+                      <FlowPipe points={pipePoints(pipeHistory, corridor.id)} width={84} />
+                    )}
+                  </td>
                 </tr>,
               ];
               if (p.point === "kiskundorozsma_hu") {
@@ -942,7 +1078,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
                         {signed(part.change, 2)}
                       </td>
                       <td />
-                      <td colSpan={4} className="py-1 text-[11px] italic">
+                      <td colSpan={5} className="py-1 text-[11px] italic">
                         {part.note}
                       </td>
                     </tr>,
@@ -959,7 +1095,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
                 {signed(net.change, 2)}
               </td>
               <td
-                colSpan={5}
+                colSpan={6}
                 className="border-t-2 py-2 text-[11px] font-normal text-muted-foreground"
               >
                 entry − Horgoš exit − Bosnia (model)
@@ -1019,9 +1155,21 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       <Section
         shot="arbitrage"
         title="Regional Arbitrage & Transport Economics"
-        subtitle={`€/MWh for delivery ${arbDay} · daily firm capacity at reserve prices, full utilisation · BGH and CEEGEX day-ahead only, same delivery day · BGH = running VWAP of trades so far (trading for a delivery day closes ~02:00 CET; DA delivers on the next Bulgarian business day) · capacity availability not checked: results are indicative`}
+        subtitle={`€/MWh for delivery ${arbDay} · daily firm capacity at reserve prices, full utilisation · BGH and CEEGEX day-ahead only, same delivery day · BGH = running VWAP of trades so far (trading for a delivery day closes ~02:00 CET; DA delivers on the next Bulgarian business day) · capacity availability not checked: results are indicative · day-ahead with daily capacity only; month-ahead and balance-of-month products (e.g. monthly bookings) are not evaluated · pipes = physical flow vs firm technical at the route's border points, last 14 gas days`}
       >
-        <ArbitrageTable results={arb} />
+        <ArbitrageTable results={arb} history={pipeHistory} />
+        {arbWatch.length > 0 && (
+          <ul className="mt-2 space-y-0.5 rounded-md border border-amber-500/40 bg-amber-500/5 px-2.5 py-1.5 text-[12px]">
+            {arbWatch.map((a) => (
+              <li key={a.text}>
+                <span className={a.level === "high" ? "text-red-400" : "text-amber-400"}>
+                  {a.level === "high" ? "▲" : "●"}
+                </span>{" "}
+                {a.text}
+              </li>
+            ))}
+          </ul>
+        )}
         <p className="mt-2 text-[11px] leading-snug text-muted-foreground">
           Tariffs 2026/27: Bulgartransgaz calculator, Gastrans decision 05-131 (17.07.2026), FGSZ /
           MEKH H2021/2026, AERS common Transportgas tariff (28.05.2026). Gastrans fuel = X1{" "}
@@ -1034,14 +1182,71 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       </Section>
 
       <Section
+        shot="price-outlook"
+        title="Price Moves & Forecasts"
+        subtitle={`Day-ahead €/MWh · moves vs previous day, 7 and 30 days · forecasts = Arbitrage-tab ensemble (random walk, mean reversion, damped trend, fundamentals) with 80% band, skill vs random walk at the last horizon · 2021–23 crisis excluded from training · TTF falls back to the front-month settlement where day-ahead history is missing`}
+      >
+        <PriceBoard
+          moves={board.moves}
+          forecasts={board.forecasts}
+          steps={FORECAST_STEPS}
+          months={board.months}
+        />
+      </Section>
+
+      <Section
+        shot="arbitrage-analytics"
+        title="HU ↔ BG Arbitrage Analytics"
+        subtitle={`CEEGEX − BGH day-ahead spread vs transport break-even via Serbia (Gastrans) · last 90 days and 7-day outlook · €/MWh${digest ? ` · latest ${digest.day}` : ""}`}
+      >
+        {digest ? (
+          <NewsletterArbAnalytics
+            digest={digest}
+            rows={arbA.rows}
+            drivers={spreadBundle?.report ?? []}
+          />
+        ) : (
+          <Unavailable>
+            No BGH/CEEGEX days with both prices yet
+            {arbA.status.historyError ? ` (stored history: ${arbA.status.historyError})` : ""}.
+          </Unavailable>
+        )}
+        {digest && arbA.status.historyError && (
+          <p className="mt-2 text-[11px] text-destructive">
+            Stored price history unavailable ({arbA.status.historyError}); figures use only the days
+            the live feeds still serve.
+          </p>
+        )}
+      </Section>
+
+      <Section
+        shot="news-brief"
+        title="Market News & AI View"
+        subtitle="Last 72 h of corridor headlines rated by Gemini for price impact on BGH / CEEGEX / CEGH / TTF and supply into Serbia, together with the price moves and forecasts above"
+      >
+        {newsQ.data ? (
+          <NewsBriefView brief={newsQ.data} />
+        ) : (
+          <Unavailable>
+            AI news brief unavailable
+            {newsQ.error
+              ? ` (${newsQ.error instanceof Error ? newsQ.error.message : "error"})`
+              : ""}
+            .
+          </Unavailable>
+        )}
+      </Section>
+
+      <Section
         shot="balance"
         title="Serbian demand, temperature and supply"
-        subtitle="mcm/d · stacked areas = supply by source (ENTSOG allocation; HU entry split by saved MET nominations; BD storage implied = model demand − other sources, within storage limits, no published data) · lines = demand from Belgrade temperature (workbook regression), dashed = forecast"
+        subtitle="mcm/d · stacked areas = supply by source (ENTSOG allocation; HU entry split by saved MET nominations; balancing / linepack = model demand − metered sources, unmetered and not published (BD storage, linepack, balancing gas, model error)) · lines = demand from Belgrade temperature (workbook regression), dashed = forecast"
       >
         {tempsQ.data?.error && <Unavailable>{tempsQ.data.error}</Unavailable>}
         <div className="h-[260px]">
           <BalanceChart balance={balance} today={today} nominations={nomByDay} />
         </div>
+        <NominationGaps balance={balance} nominations={nomByDay} />
         <SourceMixTable balance={balance} nominations={nomByDay} maxDay={flowDay} />
         <ForecastTable balance={balance} today={today} />
       </Section>
@@ -1361,11 +1566,57 @@ function AlertsBox({ alerts }: { alerts: Array<{ level: "high" | "watch"; text: 
   );
 }
 
+type PipeHistory = Array<{ date: string; values: ReturnType<typeof buildLinkValues> }>;
+
+/** Flow vs technical history of one corridor, for FlowPipe. */
+function pipePoints(history: PipeHistory, id: string) {
+  return history.map((h) => {
+    const hv = h.values[id];
+    return {
+      date: h.date,
+      flow: ok(hv?.value) ? Math.abs(hv!.value!) : null,
+      technical: ok(hv?.technical) ? hv!.technical! : null,
+    };
+  });
+}
+
+/**
+ * Border points each arbitrage route physically depends on. Gastrans commercial reverse
+ * (HU→BG) only exists while Horgoš flows forward, so its room is the forward flow there.
+ */
+const ROUTE_PIPES: Record<string, Array<{ id: string; label: string }>> = {
+  "bg-rs-hu": [
+    { id: "bg_rs_kz", label: "Kireevo" },
+    { id: "rs_hu_2", label: "Horgoš" },
+  ],
+  "hu-rs-bg": [{ id: "rs_hu_2", label: "Horgoš fwd" }],
+  "bg-rs-gastrans": [{ id: "bg_rs_kz", label: "Kireevo" }],
+  "bg-rs-kalotina": [{ id: "bg_rs_kal", label: "Kalotina" }],
+  "hu-rs-kkd1": [{ id: "hu_rs_1", label: "KKD1" }],
+};
+
+function RoutePipes({ routeId, history }: { routeId: string; history: PipeHistory }) {
+  const pipes = ROUTE_PIPES[routeId] ?? [];
+  if (!pipes.length || !history.length) return null;
+  return (
+    <div className="flex flex-col gap-0.5">
+      {pipes.map((p) => (
+        <div key={p.id} className="flex items-center gap-1">
+          <FlowPipe points={pipePoints(history, p.id)} width={58} />
+          {pipes.length > 1 && <span className="text-[9px] text-muted-foreground">{p.label}</span>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Small pipe: flow as a filled area inside a tube whose height is technical capacity. */
 function FlowPipe({
   points,
+  width = 96,
 }: {
   points: Array<{ date: string; flow: number | null; technical: number | null }>;
+  width?: number;
 }) {
   const known = points.filter((p) => p.flow != null || p.technical != null);
   if (!known.length) return <span className="text-[11px] text-muted-foreground">—</span>;
@@ -1378,7 +1629,8 @@ function FlowPipe({
     util == null ? "#64748b" : util >= 0.9 ? "#ef4444" : util >= 0.6 ? "#f59e0b" : "#22c55e";
   return (
     <div
-      className="relative h-[18px] w-[96px] overflow-hidden rounded-full border border-slate-500/70 bg-slate-800/60"
+      className="relative h-[18px] overflow-hidden rounded-full border border-slate-500/70 bg-slate-800/60"
+      style={{ width }}
       title={`${known[0].date} → ${last.date}`}
     >
       <ResponsiveContainer width="100%" height="100%">
@@ -1490,16 +1742,7 @@ function CapacityTable({
                 )}
               </td>
               <td className="px-2 py-1.5">
-                <FlowPipe
-                  points={history.map((h) => {
-                    const hv = h.values[c.id];
-                    return {
-                      date: h.date,
-                      flow: ok(hv?.value) ? Math.abs(hv!.value!) : null,
-                      technical: ok(hv?.technical) ? hv!.technical! : null,
-                    };
-                  })}
-                />
+                <FlowPipe points={pipePoints(history, c.id)} />
               </td>
               <td className="py-1.5 pl-3 text-right">
                 {n2(ok(v?.value) ? Math.abs(v!.value!) : null)}
@@ -1522,9 +1765,9 @@ type BalanceRows = ReturnType<typeof buildBalance>;
 const SOURCE_SERIES = [
   { key: "domestic", name: "Domestic production", color: "#5f86a8" },
   { key: "ru", name: "RU gas (BG route: Kireevo net + Kalotina)", color: PALETTE.bgImport },
-  { key: "huMet", name: "HU storage · MET", color: PALETTE.huMet },
   { key: "huOthers", name: "HU storage · Others", color: PALETTE.huOthers },
-  { key: "bd", name: "BD storage (implied)", color: "#94a3b8" },
+  { key: "huMet", name: "HU storage · MET", color: PALETTE.huMet },
+  { key: "bd", name: "Balancing / linepack (model residual)", color: "#94a3b8" },
 ] as const;
 
 /** Supply by source for one gas day; null when the day has no complete allocation supply. */
@@ -1536,8 +1779,9 @@ function sourceMix(b: BalanceRows[number], nominations: Map<string, number>) {
     ru: b.imports_from_bulgaria_available_mcm + b.kalotina_entry_mcm,
     huMet: hu.metMcm ?? 0,
     huOthers: hu.othersMcm ?? 0,
-    // Banatski Dvor has no published daily data: the model withdrawal that closes
-    // demand − supply within the storage limits.
+    // Unmetered balancing: model demand − metered sources, within the storage limits.
+    // Not attributed to Banatski Dvor (no published daily data); covers BD, linepack,
+    // balancing gas and model error alike.
     bd: b.storage_withdrawal_mcm,
     injection: b.storage_injection_mcm,
   };
@@ -1586,8 +1830,9 @@ function BalanceChart({
             stackId="supply"
             stroke={s.color}
             strokeWidth={1}
+            strokeDasharray={s.key === "bd" ? "3 2" : undefined}
             fill={s.color}
-            fillOpacity={0.7}
+            fillOpacity={s.key === "bd" ? 0.3 : 0.7}
             isAnimationActive={false}
           />
         ))}
@@ -1621,6 +1866,46 @@ function BalanceChart({
         />
       </ComposedChart>
     </ResponsiveContainer>
+  );
+}
+
+/**
+ * Days whose MET share of the KKD1 entry cannot be shown: no nomination saved (the whole
+ * entry is drawn as Others) or a nomination above the ENTSOG allocation (unreconciled).
+ */
+function NominationGaps({
+  balance,
+  nominations,
+}: {
+  balance: BalanceRows;
+  nominations: Map<string, number>;
+}) {
+  const missing: string[] = [];
+  const over: string[] = [];
+  for (const b of balance) {
+    if (!b.supply_available || b.is_forecast || !(b.kiskundorozsma_entry_mcm > 0.05)) continue;
+    const split = splitHungaryEntry(b.kiskundorozsma_entry_mcm, nominations.get(b.date) ?? null);
+    if (split.status === "default_zero") missing.push(shortDay(b.date));
+    else if (split.status === "over_nomination")
+      over.push(`${shortDay(b.date)} (+${n2(split.mismatchMcm)} mcm)`);
+  }
+  if (!missing.length && !over.length) return null;
+  return (
+    <p className="mt-2 text-[11px] leading-snug text-amber-400">
+      {missing.length > 0 && (
+        <>
+          No MET nomination saved for {missing.join(", ")}: the whole Kiskundorozsma entry is drawn
+          as HU storage · Others.{" "}
+        </>
+      )}
+      {over.length > 0 && (
+        <>
+          MET nomination above the ENTSOG HU→RS allocation on {over.join(", ")}: MET volume not
+          shown (possibly delivered by Gastrans commercial reverse at Horgoš, which ENTSOG does not
+          publish separately).
+        </>
+      )}
+    </p>
   );
 }
 
@@ -1775,7 +2060,7 @@ const STATUS_TONE: Record<string, string> = {
   UNAVAILABLE: "text-muted-foreground",
 };
 
-function ArbitrageTable({ results }: { results: RouteResult[] }) {
+function ArbitrageTable({ results, history }: { results: RouteResult[]; history: PipeHistory }) {
   const transit = results.filter((r) => r.route.destination);
   const landed = results.filter((r) => !r.route.destination);
   const th = "py-1.5 px-1.5 text-right font-medium";
@@ -1803,13 +2088,14 @@ function ArbitrageTable({ results }: { results: RouteResult[] }) {
           <th className={th}>Transport</th>
           <th className={th}>Delivered</th>
           <th className={th}>Net</th>
+          <th className="px-1.5 py-1.5 text-left font-medium">Pipe 14d</th>
           <th className="py-1.5 pl-1.5 text-left font-medium">Status</th>
         </tr>
       </thead>
       <tbody>
         <tr>
           <td
-            colSpan={11}
+            colSpan={12}
             className="border-t pt-2 pb-1 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase"
           >
             Transit BG ↔ HU through Serbia
@@ -1829,6 +2115,9 @@ function ArbitrageTable({ results }: { results: RouteResult[] }) {
             <td className={`${td} border-t font-semibold ${tone(r.netMargin)}`}>
               {signed(r.netMargin, 2)}
             </td>
+            <td className="border-t px-1.5 py-1">
+              <RoutePipes routeId={r.route.id} history={history} />
+            </td>
             <td className={`border-t py-1.5 pl-1.5 text-[10px] ${STATUS_TONE[r.status]}`}>
               {r.status}
             </td>
@@ -1836,7 +2125,7 @@ function ArbitrageTable({ results }: { results: RouteResult[] }) {
         ))}
         <tr>
           <td
-            colSpan={11}
+            colSpan={12}
             className="border-t pt-3 pb-1 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase"
           >
             Delivered into Serbia (no Serbian hub price)
@@ -1854,6 +2143,9 @@ function ArbitrageTable({ results }: { results: RouteResult[] }) {
             <td className={`${td} border-t font-semibold`}>{n2(r.transportCost)}</td>
             <td className={`${td} border-t font-semibold`}>{n2(r.delivered)}</td>
             <td className={`${td} border-t text-muted-foreground`}>—</td>
+            <td className="border-t px-1.5 py-1">
+              <RoutePipes routeId={r.route.id} history={history} />
+            </td>
             <td className={`border-t py-1.5 pl-1.5 text-[10px] ${STATUS_TONE[r.status]}`}>
               {r.status}
             </td>
