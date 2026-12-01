@@ -67,7 +67,7 @@ const TITLES = {
   "news-brief": "Market news & AI view",
   capacity: "Capacity and bookings",
   balance: "Serbian demand, temperature and supply",
-  "hu-storage": "Srbijagas storage balance in Hungary",
+  "hu-storage": "Srbijagas storage balance",
   storage: "Gas storage",
 };
 const SENT_ARTIFACT = (day) => `gas-newsletter-sent-${day}`;

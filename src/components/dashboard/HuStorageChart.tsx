@@ -206,3 +206,124 @@ export function HuStoragePanel({
     </div>
   );
 }
+
+/**
+ * Banatski Dvor UGS (Serbia) working gas capacity, mcm. No daily stock is published, so the
+ * newsletter shows it as full at this capacity. Raise to 750 once the expansion
+ * (12 new wells, planned for end-2026) is confirmed in service.
+ */
+export const BANATSKI_DVOR_CAPACITY_MCM = 450;
+
+const BD_COLOR = PALETTE.kalotina;
+
+function StockArea({
+  data,
+  color,
+  name,
+  yMax,
+}: {
+  data: Array<{ date: string; v: number }>;
+  color: string;
+  name: string;
+  yMax: number;
+}) {
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <AreaChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+        <CartesianGrid stroke="var(--border)" strokeOpacity={0.6} vertical={false} />
+        <XAxis dataKey="date" tick={{ fontSize: 12 }} tickFormatter={shortDay} minTickGap={24} />
+        <YAxis tick={{ fontSize: 12 }} width={40} domain={[0, yMax]} />
+        <Legend wrapperStyle={{ fontSize: 12 }} />
+        <Area
+          type="stepAfter"
+          dataKey="v"
+          name={name}
+          stroke={color}
+          fill={color}
+          fillOpacity={0.4}
+          isAnimationActive={false}
+        />
+      </AreaChart>
+    </ResponsiveContainer>
+  );
+}
+
+/**
+ * Newsletter view: total Srbijagas stock in Hungary (no MET / Others split) next to
+ * Banatski Dvor in Serbia, shown full at working capacity over the same days.
+ */
+export function SrbijagasStorageNewsletterPanel({
+  rows,
+  height = 240,
+}: {
+  rows: HuStorageRow[];
+  height?: number;
+}) {
+  const hu = rows
+    .filter((r) => r.total !== null)
+    .map((r) => ({ date: r.date, v: r.total as number }));
+  const bd = (hu.length ? hu : rows).map((r) => ({
+    date: r.date,
+    v: BANATSKI_DVOR_CAPACITY_MCM,
+  }));
+  const last = [...rows].reverse().find((r) => r.total !== null);
+  const ref = last ? rows.find((r) => r.date === addDaysIso(last.date, -7)) : undefined;
+  const huDelta = last && ref?.total != null ? last.total! - ref.total : null;
+  const huMax = Math.max(60, ...hu.map((d) => d.v));
+  const yHu = Math.ceil((huMax * 1.1) / 20) * 20;
+  const yBd = Math.ceil((BANATSKI_DVOR_CAPACITY_MCM * 1.1) / 50) * 50;
+  const lastDay = last ? shortDay(last.date) : "—";
+  const tiles = [
+    {
+      label: `Hungary · end of ${lastDay}`,
+      value: f2(last?.total),
+      foot:
+        huDelta === null ? "" : `${huDelta >= 0 ? "+" : "−"}${Math.abs(huDelta).toFixed(2)} w/w`,
+    },
+    {
+      label: "Serbia · Banatski Dvor",
+      value: BANATSKI_DVOR_CAPACITY_MCM.toFixed(0),
+      foot: "100% full · working capacity",
+    },
+    {
+      label: `Total · end of ${lastDay}`,
+      value: last?.total != null ? f2(last.total + BANATSKI_DVOR_CAPACITY_MCM) : "—",
+      foot: "",
+    },
+  ];
+  return (
+    <div>
+      <div className="grid gap-4 md:grid-cols-2">
+        <div>
+          <div className="mb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+            In Hungary
+          </div>
+          <div style={{ height }}>
+            <StockArea data={hu} color={PALETTE.huOthers} name="Srbijagas in Hungary" yMax={yHu} />
+          </div>
+        </div>
+        <div>
+          <div className="mb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+            In Serbia · Banatski Dvor
+          </div>
+          <div style={{ height }}>
+            <StockArea data={bd} color={BD_COLOR} name="Banatski Dvor (full)" yMax={yBd} />
+          </div>
+        </div>
+      </div>
+      <div className="mt-3 grid grid-cols-3 gap-2">
+        {tiles.map((t) => (
+          <div key={t.label} className="rounded-md border bg-background px-3 py-2">
+            <div className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+              {t.label}
+            </div>
+            <div className="num text-[18px] font-semibold">
+              {t.value} <span className="text-[12px] font-normal text-muted-foreground">mcm</span>
+            </div>
+            <div className="num text-[12px] text-muted-foreground">{t.foot}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

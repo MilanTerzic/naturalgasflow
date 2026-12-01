@@ -19,8 +19,11 @@ import {
   type CountryBadge,
   type MapLayers,
 } from "@/components/region/BalkanFlowMap";
-import { HuStoragePanel } from "@/components/dashboard/HuStorageChart";
-import { HU_STORAGE_NOTE, useHuStorage } from "@/lib/gas/use-hu-storage";
+import {
+  BANATSKI_DVOR_CAPACITY_MCM,
+  SrbijagasStorageNewsletterPanel,
+} from "@/components/dashboard/HuStorageChart";
+import { useHuStorage } from "@/lib/gas/use-hu-storage";
 import { fetchTariffFx } from "@/lib/data/fx.functions";
 import { fetchAgsiStorage } from "@/lib/data/agsi.functions";
 import { fetchEntsogAllocations, fetchEntsogFlows } from "@/lib/data/entsog.functions";
@@ -1258,11 +1261,13 @@ function Newsletter({ today, token }: { today: string; token: string }) {
 
       <Section
         shot="hu-storage"
-        title="Srbijagas storage balance in Hungary"
-        subtitle={`End-of-gas-day stock, mcm · ${HU_STORAGE_NOTE}`}
+        title="Srbijagas storage balance"
+        subtitle={`End-of-gas-day stock, mcm · Hungary: Srbijagas total, opening stocks moved by MET nominations and ENTSOG allocation at Kiskundorozsma (HU→RS) · Serbia: Banatski Dvor shown full at its ${BANATSKI_DVOR_CAPACITY_MCM} mcm working capacity (no daily data published)`}
       >
         {huStorage.error && <Unavailable>{huStorage.error}</Unavailable>}
-        {huStorage.rows.length > 0 && <HuStoragePanel rows={huStorage.rows} compact height={240} />}
+        {huStorage.rows.length > 0 && (
+          <SrbijagasStorageNewsletterPanel rows={huStorage.rows} height={240} />
+        )}
       </Section>
 
       <Section
