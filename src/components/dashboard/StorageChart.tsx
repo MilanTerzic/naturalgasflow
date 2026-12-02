@@ -24,7 +24,9 @@ export function StorageChart({ data, today }: { data: BalanceRow[]; today: strin
   const todayTs = Date.parse(`${today}T00:00:00Z`);
   const chartData: ChartRow[] = data.map((row) => ({
     ...row,
-    system_balance_display: row.supply_available ? row.storage_imbalance_raw_mcm : null,
+    system_balance_display: (row.balance_available ?? row.supply_available)
+      ? row.storage_imbalance_raw_mcm
+      : null,
   }));
 
   return (
@@ -100,7 +102,7 @@ function StorageTooltip({
       <div className="min-w-60 rounded-lg border bg-white p-3 text-xs shadow-lg">
         <div className="font-semibold text-foreground">{date}</div>
         <p className="mt-2 text-muted-foreground">
-          Supply inputs are unavailable, so no system balance is calculated.
+          Supply or temperature inputs are unavailable, so no system balance is calculated.
         </p>
       </div>
     );

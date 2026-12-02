@@ -205,7 +205,7 @@ export function ModelPanel({
                   <TableCell className="text-right tabular-nums">{fmtTemp(r.temperature_c)}</TableCell>
                   <TableCell className="text-right tabular-nums">{fmtMcm(r.demand_mcm)}</TableCell>
                   <TableCell className="text-right tabular-nums">{fmtMcm(r.supply_available ? r.serbian_available_supply_mcm : null)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{fmtMcm(r.supply_available ? r.storage_imbalance_raw_mcm : null)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{fmtMcm((r.balance_available ?? r.supply_available) ? r.storage_imbalance_raw_mcm : null)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

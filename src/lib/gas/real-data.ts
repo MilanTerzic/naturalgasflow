@@ -3,7 +3,7 @@
 import snapshot from "./entsog-snapshot.json";
 import { CAPACITY_DEFS, CONVERSION_MCM_TO_MWH } from "./config";
 import { CAPACITY_ROUTES } from "./capacity-routes";
-import type { CapacityRow, FlowRow } from "./types";
+import type { CapacityRow, FlowPointName, FlowRow } from "./types";
 
 type SnapRoute = {
   technical_kwh: (number | null)[];
@@ -32,10 +32,10 @@ function snapKeyFor(d: (typeof CAPACITY_DEFS)[number]): keyof typeof SNAP.routes
   return null;
 }
 
-// kWh/d → MWh/d
-const toMwh = (v: number | null | undefined) => (v == null ? 0 : v / 1000);
-// kWh/d → mcm/d
-const toMcm = (v: number | null | undefined) => (v == null ? 0 : v / 1000 / CONVERSION_MCM_TO_MWH);
+// kWh/d → MWh/d (callers only pass published values)
+const toMwh = (v: number) => v / 1000;
+// kWh/d → mcm/d (callers only pass published values)
+const toMcm = (v: number) => v / 1000 / CONVERSION_MCM_TO_MWH;
 
 function clipIndices(fromISO: string, toISO: string) {
   const lo = SNAP.days.findIndex((d) => d >= fromISO);
@@ -72,9 +72,10 @@ export function realCapacityAndFlows({ fromISO, toISO }: { fromISO: string; toIS
     for (let i = lo; i < hi; i++) {
       const tech = r.technical_kwh[i];
       const book = r.booked_kwh[i];
-      if (tech == null && book == null) continue;
-      const offered = toMwh(tech ?? 0);
-      const booked = toMwh(Math.min(book ?? 0, tech ?? Number.POSITIVE_INFINITY));
+      // Both are needed for a meaningful row; a missing side is a gap, not a zero.
+      if (tech == null || book == null) continue;
+      const offered = toMwh(tech);
+      const booked = toMwh(Math.min(book, tech));
       capacity.push({
         route_id: route?.id,
         tso: d.tso,
@@ -112,13 +113,25 @@ export function realCapacityAndFlows({ fromISO, toISO }: { fromISO: string; toIS
     const kire = SNAP.routes.BG_Kireevo_exit?.flow_kwh[idx];
     const kkd2 = SNAP.routes.FGSZ_KKD2_entry?.flow_kwh[idx];
     const kal = SNAP.routes.BG_Kalotina_exit?.flow_kwh[idx];
+    // Points missing from the snapshot carry no provenance, so readers treat them as
+    // unpublished (measuredFlowMcm -> null) instead of as zero flow. The 0 is a placeholder.
+    const raw: Record<FlowPointName, number | null | undefined> = {
+      kiskundorozsma_hu: kkd,
+      kireevo: kire,
+      kiskundorozsma_2: kkd2,
+      kalotina: kal,
+    };
+    const published = (Object.keys(raw) as FlowPointName[]).filter((k) => raw[k] != null);
+    const value = (k: FlowPointName) => (raw[k] == null ? 0 : +toMcm(raw[k] as number).toFixed(3));
     return {
       date,
-      kiskundorozsma_hu: +toMcm(kkd).toFixed(3),
-      kireevo: +toMcm(kire).toFixed(3),
-      kiskundorozsma_2: +toMcm(kkd2).toFixed(3),
-      kalotina: +toMcm(kal).toFixed(3),
+      kiskundorozsma_hu: value("kiskundorozsma_hu"),
+      kireevo: value("kireevo"),
+      kiskundorozsma_2: value("kiskundorozsma_2"),
+      kalotina: value("kalotina"),
       kiskundorozsma_hu_met: 0,
+      published_points: published,
+      point_source: Object.fromEntries(published.map((k) => [k, "physical_flow" as const])),
     };
   });
 

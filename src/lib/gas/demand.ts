@@ -31,8 +31,9 @@ export function forecastDemand(
     curveShift?: number;
     curveDistortion?: number;
   } = {},
-): number {
-  if (avgTempC == null || Number.isNaN(avgTempC)) return 0;
+): number | null {
+  // No temperature, no demand estimate: return null (missing), never 0.
+  if (avgTempC == null || Number.isNaN(avgTempC)) return null;
   const usePoly = opts.usePolynomial ?? true;
   const shift = opts.curveShift ?? CURVE_SHIFT_DEFAULT;
   const distortion =
@@ -221,7 +222,8 @@ export function buildBalance(args: BuildBalanceArgs): BalanceRow[] {
       curveShift,
       curveDistortion,
     });
-    const demand = Math.min(MAX_SERBIAN_DAILY_MCM, clipLow(demandRaw, 0));
+    const demand =
+      demandRaw == null ? null : Math.min(MAX_SERBIAN_DAILY_MCM, clipLow(demandRaw, 0));
 
     const resolved = Object.fromEntries(
       FLOW_POINTS.map((key) => [key, resolvePoint(i, key)]),
@@ -266,13 +268,16 @@ export function buildBalance(args: BuildBalanceArgs): BalanceRow[] {
       domesticProduction -
       bosnia_consumption_mcm;
 
-    const storage_imbalance_raw_mcm = supplyAvailable
-      ? serbian_available_supply_mcm - demand
+    // The storage balance needs both sides. Without a demand estimate it is not computable,
+    // exactly like a day with missing supply (otherwise all supply would read as injection).
+    const balanceComputable = supplyAvailable && demand != null;
+    const storage_imbalance_raw_mcm = balanceComputable
+      ? serbian_available_supply_mcm - (demand as number)
       : 0;
-    const storage_imbalance_mcm = supplyAvailable
+    const storage_imbalance_mcm = balanceComputable
       ? clip(storage_imbalance_raw_mcm, -maxStorageWithdrawal, maxStorageInjection)
       : 0;
-    const residual_gap_mcm = supplyAvailable
+    const residual_gap_mcm = balanceComputable
       ? storage_imbalance_raw_mcm - storage_imbalance_mcm
       : 0;
     const storage_injection_mcm = Math.max(storage_imbalance_mcm, 0);
@@ -301,6 +306,8 @@ export function buildBalance(args: BuildBalanceArgs): BalanceRow[] {
       domestic_production_mcm: domesticProduction,
       serbian_available_supply_mcm,
       supply_available: supplyAvailable,
+      demand_available: demand != null,
+      balance_available: balanceComputable,
       storage_imbalance_raw_mcm,
       storage_imbalance_mcm,
       residual_gap_mcm,

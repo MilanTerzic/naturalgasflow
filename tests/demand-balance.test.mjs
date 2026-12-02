@@ -218,3 +218,28 @@ test("future nomination-style data is not treated as future physical supply", ()
   assert.equal(rows[1].serbian_available_supply_mcm > 0, true);
   assert.equal(rows[1].storage_imbalance_raw_mcm, 0);
 });
+
+test("missing temperature leaves demand and the storage balance missing, not zero", () => {
+  const rows = buildBalance({
+    dates: ["2026-11-20"],
+    todayIso: "2026-11-21",
+    flows: [{
+      date: "2026-11-20",
+      kiskundorozsma_hu: 3,
+      kireevo: 20,
+      kiskundorozsma_2: 9,
+      kalotina: 1,
+      published_points: complete,
+    }],
+    temps: [],
+    domesticProduction: 0.5,
+  });
+
+  assert.equal(rows[0].supply_available, true);
+  assert.equal(rows[0].demand_mcm, null);
+  assert.equal(rows[0].demand_available, false);
+  assert.equal(rows[0].balance_available, false);
+  // Supply alone must not be reported as a storage injection.
+  assert.equal(rows[0].storage_injection_mcm, 0);
+  assert.equal(rows[0].storage_imbalance_raw_mcm, 0);
+});
