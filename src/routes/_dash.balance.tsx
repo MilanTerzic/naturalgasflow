@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChartCard } from "@/components/dashboard/ChartCard";
 import { CompositionChart } from "@/components/dashboard/CompositionChart";
+import { GasToPowerCard } from "@/components/dashboard/GasToPowerCard";
 import { MetHuNominationsTable } from "@/components/dashboard/MetHuNominationsTable";
 import { HuStoragePanel } from "@/components/dashboard/HuStorageChart";
 import { HU_STORAGE_NOTE, useHuStorage } from "@/lib/gas/use-hu-storage";
@@ -133,6 +134,7 @@ function BalancePage() {
                 <StorageChart data={balance} today={today} />
               </ChartCard>
             </div>
+            {mode === "live" && <GasToPowerCard today={today} />}
           </section>
         </>
       )}
