@@ -20,11 +20,23 @@ import { useDashboardData, type FetchMeta } from "./use-dashboard-data";
 
 /**
  * Normal publication delays, in days after the gas day.
- * ENTSOG allocation and physical flow for gas day D are published on D+1.
- * AGSI publishes D on D+1 at ~18:00 CET, so before that the latest day is D−2.
+ * ENTSOG allocation and physical flow for gas day D arrive on D+1, often only in the
+ * afternoon (FGSZ published 30 Nov at 14:37 on 1 Dec), so D−1 is expected only from
+ * 16:00 Belgrade time; before that the latest expected day is D−2.
+ * AGSI publishes D on D+1 at ~18:00 CET, so a two-day allowance applies all day.
  */
-const ENTSOG_LAG_DAYS = 1;
+const ENTSOG_DUE_HOUR_BELGRADE = 16;
 const AGSI_LAG_DAYS = 2;
+
+function belgradeHour(now = new Date()): number {
+  return Number(
+    new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Belgrade", hour: "2-digit", hourCycle: "h23" }).format(now),
+  );
+}
+
+export function entsogLagDays(now = new Date()): number {
+  return belgradeHour(now) >= ENTSOG_DUE_HOUR_BELGRADE ? 1 : 2;
+}
 /** Open-Meteo forecasts 16 days ahead; the dashboard asks for rangeFutureDays. */
 const WEATHER_MAX_AHEAD = 15;
 
@@ -54,7 +66,7 @@ function entsogRows(
     group: "Flows" as const,
     observedDays: entsogPointDays(rows, key, source),
     expectedFrom: from,
-    lagDays: ENTSOG_LAG_DAYS,
+    lagDays: entsogLagDays(),
     fetchedAt: meta.fetchedAt,
     sourceUpdatedAt: meta.sourceUpdatedAt,
     error: meta.error,

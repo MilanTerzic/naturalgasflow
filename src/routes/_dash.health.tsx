@@ -43,8 +43,9 @@ function HealthPage() {
         </p>
         <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs text-muted-foreground">
           <li>
-            ENTSOG allocation and physical flow for gas day D are normally published on D+1, so
-            &ldquo;Late&rdquo; means the latest day is older than yesterday.
+            ENTSOG allocation and physical flow for gas day D are normally published on D+1,
+            often in the afternoon. From 16:00 Belgrade time yesterday is expected; before that,
+            the day before yesterday. &ldquo;Late&rdquo; means older than that.
           </li>
           <li>AGSI storage for D is published on D+1 around 18:00 CET (two-day allowance).</li>
           <li>
