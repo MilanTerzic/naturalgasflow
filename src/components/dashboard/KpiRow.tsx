@@ -81,7 +81,7 @@ export function KpiRow({ balance, selectedDate }: { balance: BalanceRow[]; selec
       <div className="grid gap-3 lg:grid-cols-[1fr_1fr_1.25fr]">
         <KpiCard
           label="Forecast demand"
-          info="Serbian demand from the workbook regression on Belgrade temperature (floored at −6 °C, smoothed 15/70/15 over the previous, current and next day). Past days use observed temperature, future days the forecast."
+          info="Serbian demand (excluding Bosnia) from Belgrade temperature, averaged over the day and the day before. By default a heating-degree-day model fitted on Eurostat monthly consumption 2019–2026; the previous curve can be chosen under Demand scenario. Past days use observed temperature, future days the forecast."
           value={u.fmt(cur.demand_mcm)}
           unit={u.rate}
           hint="Required Serbian demand"

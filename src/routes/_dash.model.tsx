@@ -17,6 +17,7 @@ function ModelPage() {
   return (
     <ModelPanel
       balance={balance}
+      demandModel={s.demandModel}
       usePolynomial={s.usePolynomial}
       curveShift={s.curveShift}
       curveDistortion={s.curveDistortion}

@@ -13,6 +13,30 @@ export const POLY_COEFFS = [0.0007, -0.0188, -0.3194, 11.987] as const;
 // Linear: y = -0.354 x + 11.396
 export const LINEAR_COEFFS = [-0.354, 11.396] as const;
 
+/**
+ * Heating-degree-day demand model (default), fitted on Eurostat monthly Serbian inland
+ * consumption (nrg_cb_gasm IC_CAL_MG, converted to 10.55 GWh/mcm) and Open-Meteo Belgrade
+ * temperature. demand = baseMcm + perHddMcm × max(baseTempC − 2-day mean temp, 0).
+ * Refit with `bun run demand:calibrate` when Eurostat publishes new months.
+ */
+export const DEMAND_HDD_MODEL = {
+  baseTempC: 18,
+  /** Older months count half as much every 24 months. */
+  halfLifeMonths: 24,
+  baseMcm: 4.2052,
+  perHddMcm: 0.6265,
+  calibratedOn: "2019-01 to 2026-09",
+  /** Walk-forward error 2021-01 to 2026-09 (each month predicted from earlier months only). */
+  backtest: { mape: 9.5, heatingMape: 8.5, summerMape: 10.5, previousMape: 11.5, previousHeatingMape: 12.7 },
+} as const;
+
+export type DemandModel = "hdd" | "cubic";
+/** Curve shift each model is meant to run with (the cubic ran with +1 mcm/d). */
+export const DEMAND_MODEL_DEFAULT_SHIFT: Record<DemandModel, number> = { hdd: 0, cubic: 1 };
+
+/** Assumed efficiency for converting gas-fired electricity into gas burn (display only). */
+export const GAS_TO_POWER_EFFICIENCY = 0.5;
+
 export const DOMESTIC_PRODUCTION_MCM = 0.5;
 export const BIH_SHARE = 0.07;
 export const MAX_STORAGE_INJECTION = 2.5;

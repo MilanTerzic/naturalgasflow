@@ -37,6 +37,7 @@ import {
   CONVERSION_MCM_TO_MWH,
   DOMESTIC_PRODUCTION_MCM,
   PALETTE,
+  DEMAND_MODEL_DEFAULT_SHIFT,
 } from "@/lib/gas/config";
 import { buildBalance, dateRangeIso } from "@/lib/gas/demand";
 import { splitHungaryEntry } from "@/lib/gas/met-nominations";
@@ -572,8 +573,9 @@ function Newsletter({ today, token }: { today: string; token: string }) {
         todayIso: today,
         flows: allocQ.data?.data ?? [],
         temps,
+        demandModel: "hdd",
         usePolynomial: true,
-        curveShift: 1,
+        curveShift: DEMAND_MODEL_DEFAULT_SHIFT.hdd,
         curveDistortion: 1,
         bihShare: BIH_SHARE,
         domesticProduction: DOMESTIC_PRODUCTION_MCM,

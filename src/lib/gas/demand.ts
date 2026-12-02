@@ -3,12 +3,14 @@ import {
   BIH_SHARE,
   CURVE_DISTORTION_DEFAULT,
   CURVE_SHIFT_DEFAULT,
+  DEMAND_HDD_MODEL,
   DOMESTIC_PRODUCTION_MCM,
   LINEAR_COEFFS,
   MAX_SERBIAN_DAILY_MCM,
   MAX_STORAGE_INJECTION,
   MAX_STORAGE_WITHDRAWAL,
   POLY_COEFFS,
+  type DemandModel,
 } from "./config";
 import type {
   BalanceRow,
@@ -24,24 +26,42 @@ export function polyval(coeffs: readonly number[], x: number): number {
   return acc;
 }
 
+/**
+ * Serbian demand (excluding Bosnia), mcm/d, from the 2-day mean Belgrade temperature.
+ * - "hdd" (default): heating-degree-day model fitted on Eurostat monthly consumption
+ *   (DEMAND_HDD_MODEL; see scripts/demand/calibrate.mjs).
+ * - "cubic": the previous dashboard curve (or its linear fallback), meant to run with a
+ *   +1 mcm/d curve shift.
+ * Distortion scales and shift adds to either model. No temperature gives null, never 0.
+ */
 export function forecastDemand(
   avgTempC: number | null,
   opts: {
+    model?: DemandModel;
     usePolynomial?: boolean;
     curveShift?: number;
     curveDistortion?: number;
   } = {},
 ): number | null {
-  // No temperature, no demand estimate: return null (missing), never 0.
   if (avgTempC == null || Number.isNaN(avgTempC)) return null;
+  const model = opts.model ?? "hdd";
   const usePoly = opts.usePolynomial ?? true;
   const shift = opts.curveShift ?? CURVE_SHIFT_DEFAULT;
   const distortion =
     !opts.curveDistortion || opts.curveDistortion === 0
       ? CURVE_DISTORTION_DEFAULT
       : opts.curveDistortion;
-  const coeffs = usePoly ? POLY_COEFFS : LINEAR_COEFFS;
-  return polyval(coeffs, avgTempC) * distortion + shift;
+  const raw =
+    model === "hdd"
+      ? hddDemand(avgTempC)
+      : polyval(usePoly ? POLY_COEFFS : LINEAR_COEFFS, avgTempC);
+  return raw * distortion + shift;
+}
+
+/** The fitted heating-degree-day curve, mcm/d. */
+export function hddDemand(avgTempC: number): number {
+  const m = DEMAND_HDD_MODEL;
+  return m.baseMcm + m.perHddMcm * Math.max(m.baseTempC - avgTempC, 0);
 }
 
 const isoDay = (d: Date) => {
@@ -75,6 +95,7 @@ export interface BuildBalanceArgs {
   todayIso: string;
   flows: FlowRow[];
   temps: TempRow[];
+  demandModel?: DemandModel;
   usePolynomial?: boolean;
   curveShift?: number;
   curveDistortion?: number;
@@ -126,6 +147,7 @@ export function buildBalance(args: BuildBalanceArgs): BalanceRow[] {
     todayIso,
     flows,
     temps,
+    demandModel = "hdd",
     usePolynomial = true,
     curveShift = 0,
     curveDistortion = 1,
@@ -218,6 +240,7 @@ export function buildBalance(args: BuildBalanceArgs): BalanceRow[] {
     const avg = avgTemp[i];
 
     const demandRaw = forecastDemand(avg, {
+      model: demandModel,
       usePolynomial,
       curveShift,
       curveDistortion,
