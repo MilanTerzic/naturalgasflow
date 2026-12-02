@@ -36,6 +36,8 @@ import {
 } from "@/lib/data/entsog-regional.functions";
 import { CONVERSION_MCM_TO_GWH, PALETTE } from "@/lib/gas/config";
 import { fmtShortDateYear } from "@/lib/gas/format";
+import { fmtAxis, fromMcm } from "@/lib/gas/flow-unit";
+import { useFlowUnit } from "@/state/use-flow-unit";
 import { isGastransResidualOutlier } from "@/lib/gas/flow-metrics";
 import { fetchAgsiStorage } from "@/lib/data/agsi.functions";
 import { ChartCard } from "@/components/dashboard/ChartCard";
@@ -79,9 +81,7 @@ const colorFor = (c: Corridor) =>
         ? "var(--planned)"
         : "var(--flow)";
 
-type Unit = "mcm" | "gwh";
 const LAYER_KEY = "gas-dashboard.region.layers.v1";
-const UNIT_KEY = "gas-dashboard.region.unit";
 const DEFAULT_LAYERS: MapLayers = {
   serbia: true,
   regional: true,
@@ -162,7 +162,9 @@ function RegionPage() {
   const { flows, allocations, balance, dates, today } = useDashboardData();
   const [series, setSeries] = useState<"allocation" | "physical_flow">("physical_flow");
   const [mode, setMode] = useState<MapMode>("day");
-  const [unit, setUnit] = useState<Unit>(() => readLocal(UNIT_KEY, { u: "mcm" as Unit }).u);
+  // Flow unit is the dashboard-wide switch in the header.
+  const fu = useFlowUnit();
+  const unit = fu.unit;
   const [layers, setLayers] = useState<MapLayers>(() => readLocal(LAYER_KEY, DEFAULT_LAYERS));
   const [selected, setSelected] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -171,11 +173,10 @@ function RegionPage() {
   useEffect(() => {
     try {
       window.localStorage.setItem(LAYER_KEY, JSON.stringify(layers));
-      window.localStorage.setItem(UNIT_KEY, JSON.stringify({ u: unit }));
     } catch {
       /* storage unavailable: settings stay for this visit only */
     }
-  }, [layers, unit]);
+  }, [layers]);
 
   const rows = useMemo<FlowRow[]>(
     () =>
@@ -289,7 +290,7 @@ function RegionPage() {
               .map((r) => [
                 r.mapName,
                 {
-                  text: `net ${(unit === "gwh" ? r.c!.net * CONVERSION_MCM_TO_GWH : r.c!.net).toFixed(unit === "gwh" ? 0 : 1)}`,
+                  text: `net ${unit === "mwh" ? fmtAxis(fromMcm(r.c!.net, unit) ?? 0, unit) : r.c!.net.toFixed(1)}`,
                   tone: "ref" as const,
                   title:
                     r.code === "RS"
@@ -301,17 +302,17 @@ function RegionPage() {
     [netRows, s.mode, unit],
   );
 
-  const toUnit = (mcm: number) => (unit === "gwh" ? mcm * CONVERSION_MCM_TO_GWH : mcm);
-  const unitLabel = unit === "gwh" ? "GWh/d" : "mcm/d";
+  const toUnit = (mcm: number) => fromMcm(mcm, unit) ?? Number.NaN;
+  const unitLabel = fu.rate;
   const fmt = (mcm: number | null | undefined, digits = 2) =>
     mcm == null || !Number.isFinite(mcm)
       ? "—"
       : toUnit(mcm).toLocaleString("en-US", {
-          minimumFractionDigits: digits,
-          maximumFractionDigits: digits,
+          minimumFractionDigits: unit === "mwh" ? 0 : digits,
+          maximumFractionDigits: unit === "mwh" ? 0 : digits,
         });
   const fmtShort = (mcm: number) =>
-    unit === "gwh" ? toUnit(mcm).toFixed(0) : toUnit(mcm).toFixed(1);
+    unit === "mwh" ? fmtAxis(toUnit(mcm), unit) : toUnit(mcm).toFixed(1);
 
   // Capacity booked via RBP auctions (Gastrans, Transportgas) per corridor, for the map view.
   const rbpTo = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
@@ -601,28 +602,6 @@ function RegionPage() {
                 aria-pressed={mode === "average"}
               >
                 Period avg
-              </button>
-            </div>
-            <div
-              className="inline-flex rounded-lg border bg-muted/50 p-0.5"
-              role="group"
-              aria-label="Units"
-            >
-              <button
-                type="button"
-                className={pill(unit === "mcm")}
-                onClick={() => setUnit("mcm")}
-                aria-pressed={unit === "mcm"}
-              >
-                mcm/d
-              </button>
-              <button
-                type="button"
-                className={pill(unit === "gwh")}
-                onClick={() => setUnit("gwh")}
-                aria-pressed={unit === "gwh"}
-              >
-                GWh/d
               </button>
             </div>
             <label className="sr-only" htmlFor="region-series">
@@ -977,7 +956,7 @@ function RegionPage() {
               <Stat
                 label="Gas in storage"
                 value={storageMcm == null ? "—" : fmt(storageMcm, 0)}
-                hint={`${unitLabel === "GWh/d" ? "GWh" : "mcm"} · latest AGSI+ day, not the map day`}
+                hint={`${fu.volume} · latest AGSI+ day, not the map day`}
               />
             </div>
           </section>

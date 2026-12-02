@@ -15,6 +15,7 @@ import { fmtMcm, fmtShortDate } from "@/lib/gas/format";
 import type { BalanceRow } from "@/lib/gas/types";
 import { splitHungaryEntry, type MetHuNomination, type HungarySplit } from "@/lib/gas/met-nominations";
 import { CONVERSION_MCM_TO_MWH } from "@/lib/gas/config";
+import { useFlowUnit, type FlowUnitApi } from "@/state/use-flow-unit";
 
 interface TooltipPayload {
   name?: string;
@@ -29,7 +30,6 @@ interface LegendPayload {
   color?: string;
 }
 
-const tooltipNum = (v: unknown) => (typeof v === "number" ? `${fmtMcm(v)} mcm/day` : "-");
 
 export function CompositionChart({
   data, today, nominations,
@@ -38,6 +38,7 @@ export function CompositionChart({
   today: string;
   nominations: MetHuNomination[];
 }) {
+  const u = useFlowUnit();
   const todayTs = Date.parse(`${today}T00:00:00Z`);
   const nominationByDay = new Map(nominations.map((row) => [row.gas_day, row.nominated_mwh]));
   const chartData = data.map((row) => {
@@ -48,13 +49,15 @@ export function CompositionChart({
     );
     return {
       ...row,
-      chart_bg_available: row.supply_available ? row.imports_from_bulgaria_available_mcm : null,
-      chart_kalotina: row.supply_available ? row.kalotina_entry_mcm : null,
-      chart_hungary_met: hungarySplit.metMcm,
-      chart_hungary_others: hungarySplit.othersMcm,
+      chart_bg_available: row.supply_available ? u.conv(row.imports_from_bulgaria_available_mcm) : null,
+      chart_kalotina: row.supply_available ? u.conv(row.kalotina_entry_mcm) : null,
+      chart_hungary_met: u.conv(hungarySplit.metMcm),
+      chart_hungary_others: u.conv(hungarySplit.othersMcm),
       chart_hungary_status: hungarySplit.status,
       chart_met_nominated_mwh: nominationMwh,
-      chart_production: row.supply_available ? row.domestic_production_mcm : null,
+      chart_production: row.supply_available ? u.conv(row.domestic_production_mcm) : null,
+      chart_required_actual: u.conv(row.required_actual_mcm),
+      chart_required_forecast: u.conv(row.required_forecast_mcm),
     };
   });
 
@@ -75,9 +78,10 @@ export function CompositionChart({
         <YAxis
           tick={{ fontSize: 11 }}
           stroke={PALETTE.axis}
-          width={42}
+          width={48}
+          tickFormatter={(v: number) => u.axis(v)}
           label={{
-            value: "mcm/day",
+            value: u.rate,
             angle: -90,
             position: "insideLeft",
             offset: 8,
@@ -91,7 +95,7 @@ export function CompositionChart({
           strokeDasharray="3 3"
           label={{ value: "Today", position: "top", fill: PALETTE.today, fontSize: 11 }}
         />
-        <Tooltip content={<CompositionTooltip />} />
+        <Tooltip content={<CompositionTooltip u={u} />} />
         <Legend
           verticalAlign="bottom"
           align="left"
@@ -152,7 +156,7 @@ export function CompositionChart({
         />
         <Line
           type="monotone"
-          dataKey="required_actual_mcm"
+          dataKey="chart_required_actual"
           name="Required demand - actual"
           stroke={PALETTE.demand}
           strokeWidth={2.6}
@@ -162,7 +166,7 @@ export function CompositionChart({
         />
         <Line
           type="monotone"
-          dataKey="required_forecast_mcm"
+          dataKey="chart_required_forecast"
           name="Required demand - forecast"
           stroke={PALETTE.demand}
           strokeWidth={2.4}
@@ -196,10 +200,12 @@ function ChartLegend({ payload }: { payload?: LegendPayload[] }) {
 }
 
 function CompositionTooltip({
+  u,
   active,
   label,
   payload,
 }: {
+  u: FlowUnitApi;
   active?: boolean;
   label?: unknown;
   payload?: TooltipPayload[];
@@ -211,7 +217,7 @@ function CompositionTooltip({
   const visibleRows = payload.filter((item) => typeof item.value === "number");
 
   return (
-    <div className="min-w-56 rounded-lg border bg-white p-3 text-xs shadow-lg">
+    <div className="min-w-56 rounded-lg border bg-popover p-3 text-popover-foreground text-xs shadow-lg">
       <div className="flex items-center justify-between gap-3 border-b pb-2">
         <div className="font-semibold text-foreground">{date}</div>
         <div className="flex gap-1">
@@ -262,7 +268,7 @@ function CompositionTooltip({
             />
             <span className="text-muted-foreground">{item.name}</span>
             <span className="font-medium tabular-nums text-foreground">
-              {tooltipNum(item.value)}
+              {typeof item.value === "number" ? `${u.fmtConverted(item.value)} ${u.rate}` : "-"}
             </span>
           </div>
         ))}

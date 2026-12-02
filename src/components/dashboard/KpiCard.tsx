@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { InfoTip } from "./InfoTip";
 
 interface KpiCardProps {
   label: string;
@@ -14,6 +15,10 @@ interface KpiCardProps {
   status?: string;
   emphasis?: "normal" | "strong";
   estimated?: boolean;
+  /** Explanation shown behind an (i) button next to the label. */
+  info?: ReactNode;
+  /** Formats the absolute day-on-day change; defaults to two decimals. */
+  formatDelta?: (abs: number) => string;
 }
 
 export function KpiCard({
@@ -28,6 +33,8 @@ export function KpiCard({
   status,
   emphasis = "normal",
   estimated = false,
+  info,
+  formatDelta = (abs) => abs.toFixed(2),
 }: KpiCardProps) {
   const toneClass = {
     default: "text-foreground",
@@ -63,7 +70,10 @@ export function KpiCard({
       )}
     >
       <div className="flex min-w-0 items-start justify-between gap-3">
-        <div className="min-w-0 text-xs font-medium text-muted-foreground">{label}</div>
+        <div className="flex min-w-0 items-center gap-1 text-xs font-medium text-muted-foreground">
+          <span className="min-w-0">{label}</span>
+          {info && <InfoTip label={label}>{info}</InfoTip>}
+        </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {estimated && (
             <Badge
@@ -103,14 +113,14 @@ export function KpiCard({
         {hint && <span className="min-w-0">{hint}</span>}
         {delta != null && !Number.isNaN(delta) && (
           <span
-            aria-label={`Day over day ${delta >= 0 ? "increase" : "decrease"} ${Math.abs(delta).toFixed(2)}`}
+            aria-label={`Day over day ${delta >= 0 ? "increase" : "decrease"} ${formatDelta(Math.abs(delta))}`}
             className={cn(
               "font-medium tabular-nums",
               delta >= 0 ? "text-emerald-700" : "text-rose-700",
             )}
           >
             {delta >= 0 ? "+" : "-"}
-            {Math.abs(delta).toFixed(2)} d/d
+            {formatDelta(Math.abs(delta))} d/d
           </span>
         )}
       </div>

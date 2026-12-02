@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useFlowUnit } from "@/state/use-flow-unit";
 import { createFileRoute } from "@tanstack/react-router";
 import { pageMetadata } from "@/lib/page-metadata";
 import { useQuery } from "@tanstack/react-query";
@@ -78,6 +79,13 @@ const shortDate = (iso: string) => {
 };
 
 function StoragePage() {
+  // Flows and stocks follow the dashboard-wide unit switch; AGSI energy goes GWh → mcm → unit.
+  const fu = useFlowUnit();
+  const mwh = fu.unit === "mwh";
+  const dg = (d: number) => (mwh ? 0 : d);
+  const twhToQ = (twh: number | null | undefined) => fu.conv(twhToMcm(twh));
+  const gwhToQ = (gwh: number | null | undefined) => fu.conv(gwhToMcm(gwh));
+  const negate = (v: number | null) => (v === null ? null : -v);
   const today = new Date().toISOString().slice(0, 10);
   const defaultFrom = isoAddYears(today.slice(0, 4) + "-01-01", 0); // Jan 1 of current year
   const [country, setCountry] = useState("eu");
@@ -136,9 +144,9 @@ function StoragePage() {
       return {
         date: r.gasDayStart,
         full: r.full,
-        gasInStorage: twhToMcm(r.gasInStorage),
-        injection: gwhToMcm(r.injection),
-        withdrawal: r.withdrawal !== null ? -(gwhToMcm(r.withdrawal) ?? 0) : null,
+        gasInStorage: twhToQ(r.gasInStorage),
+        injection: gwhToQ(r.injection),
+        withdrawal: negate(gwhToQ(r.withdrawal)),
         injUtil:
           r.injection !== null && r.injectionCapacity
             ? (r.injection / r.injectionCapacity) * 100
@@ -148,15 +156,16 @@ function StoragePage() {
             ? (r.withdrawal / r.withdrawalCapacity) * 100
             : null,
         prevFull: prevYearRow?.full ?? null,
-        prevGis: twhToMcm(prevYearRow?.gasInStorage ?? null),
+        prevGis: twhToQ(prevYearRow?.gasInStorage ?? null),
         avg5Full,
-        avg5Gis: twhToMcm(avg5Gis),
+        avg5Gis: twhToQ(avg5Gis),
         minFull,
         maxFull,
         bandDelta: minFull !== null && maxFull !== null ? maxFull - minFull : null,
       };
     });
-  }, [inRange, byYear, currentYear]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inRange, byYear, currentYear, fu.unit]);
 
   // Latest row for KPIs.
   const latest = inRange[inRange.length - 1];
@@ -196,8 +205,8 @@ function StoragePage() {
       : null;
 
   const displayGis = (twh: number | null | undefined) => {
-    const m = twhToMcm(twh);
-    return m === null ? "–" : fmt(m, 1, "mcm");
+    const m = twhToQ(twh);
+    return m === null ? "–" : fmt(m, dg(1), fu.volume);
   };
 
   const missingKey = query.data?.missingKey;
@@ -287,17 +296,17 @@ function StoragePage() {
         />
         <KpiCard
           label="Injection"
-          value={fmt(gwhToMcm(latest?.injection ?? null), 2, "mcm/d")}
-          hint={`Cap: ${fmt(gwhToMcm(latest?.injectionCapacity ?? null), 2, "mcm/d")}`}
+          value={fmt(gwhToQ(latest?.injection ?? null), dg(2), fu.rate)}
+          hint={`Cap: ${fmt(gwhToQ(latest?.injectionCapacity ?? null), dg(2), fu.rate)}`}
         />
         <KpiCard
           label="Withdrawal"
-          value={fmt(gwhToMcm(latest?.withdrawal ?? null), 2, "mcm/d")}
-          hint={`Cap: ${fmt(gwhToMcm(latest?.withdrawalCapacity ?? null), 2, "mcm/d")}`}
+          value={fmt(gwhToQ(latest?.withdrawal ?? null), dg(2), fu.rate)}
+          hint={`Cap: ${fmt(gwhToQ(latest?.withdrawalCapacity ?? null), dg(2), fu.rate)}`}
         />
         <KpiCard
           label="Net (inj − wdr)"
-          value={fmt(gwhToMcm(net), 2, "mcm/d")}
+          value={fmt(gwhToQ(net), dg(2), fu.rate)}
           tone={net === null ? "default" : net >= 0 ? "positive" : "negative"}
         />
         <KpiCard
@@ -391,16 +400,16 @@ function StoragePage() {
         </ResponsiveContainer>
       </ChartCard>
 
-      {/* Gas in storage (mcm) */}
-      <ChartCard title="Gas in storage" subtitle={`mcm (${GWH_PER_MCM.toFixed(2)} GWh/mcm)`} height={280}>
+      {/* Gas in storage */}
+      <ChartCard title="Gas in storage" subtitle={`${fu.volume} (${GWH_PER_MCM.toFixed(2)} GWh/mcm)`} height={280}>
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={chartData} margin={{ top: 10, right: 16, left: 4, bottom: 4 }}>
             <CartesianGrid stroke="#e5e7eb" vertical={false} />
             <XAxis dataKey="date" tick={{ fontSize: 11 }} tickFormatter={shortDate} minTickGap={40} />
-            <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => fmt(Number(v), 0)} />
+            <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => fu.axis(Number(v))} />
             <Tooltip
               labelFormatter={(v) => shortDate(String(v))}
-              formatter={(v, n) => [typeof v === "number" ? fmt(v, 1, "mcm") : "–", n]}
+              formatter={(v, n) => [typeof v === "number" ? fmt(v, dg(1), fu.volume) : "–", n]}
               contentStyle={{ fontSize: 12 }}
             />
             <Legend wrapperStyle={{ fontSize: 11 }} />
@@ -438,15 +447,15 @@ function StoragePage() {
       </ChartCard>
 
       {/* Injection / withdrawal */}
-      <ChartCard title="Injection & withdrawal" subtitle="mcm/d — withdrawal shown negative" height={260}>
+      <ChartCard title="Injection & withdrawal" subtitle={`${fu.rate} — withdrawal shown negative`} height={260}>
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={chartData} margin={{ top: 10, right: 16, left: 4, bottom: 4 }}>
             <CartesianGrid stroke="#e5e7eb" vertical={false} />
             <XAxis dataKey="date" tick={{ fontSize: 11 }} tickFormatter={shortDate} minTickGap={40} />
-            <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => fmt(Number(v), 0)} />
+            <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => fu.axis(Number(v))} />
             <Tooltip
               labelFormatter={(v) => shortDate(String(v))}
-              formatter={(v, n) => [typeof v === "number" ? fmt(v, 2, "mcm/d") : "–", n]}
+              formatter={(v, n) => [typeof v === "number" ? fmt(v, dg(2), fu.rate) : "–", n]}
               contentStyle={{ fontSize: 12 }}
             />
             <Legend wrapperStyle={{ fontSize: 11 }} />
@@ -487,14 +496,14 @@ function StoragePage() {
               <tr className="border-b text-left">
                 <th className="px-2 py-1.5">Date</th>
                 <th className="px-2 py-1.5">Region</th>
-                <th className="px-2 py-1.5 text-right">Gas in storage (mcm)</th>
+                <th className="px-2 py-1.5 text-right">Gas in storage ({fu.volume})</th>
                 <th className="px-2 py-1.5 text-right">Full %</th>
-                <th className="px-2 py-1.5 text-right">WGV (mcm)</th>
-                <th className="px-2 py-1.5 text-right">Injection (mcm/d)</th>
-                <th className="px-2 py-1.5 text-right">Withdrawal (mcm/d)</th>
-                <th className="px-2 py-1.5 text-right">Net (mcm/d)</th>
-                <th className="px-2 py-1.5 text-right">Inj cap (mcm/d)</th>
-                <th className="px-2 py-1.5 text-right">Wdr cap (mcm/d)</th>
+                <th className="px-2 py-1.5 text-right">WGV ({fu.volume})</th>
+                <th className="px-2 py-1.5 text-right">Injection ({fu.rate})</th>
+                <th className="px-2 py-1.5 text-right">Withdrawal ({fu.rate})</th>
+                <th className="px-2 py-1.5 text-right">Net ({fu.rate})</th>
+                <th className="px-2 py-1.5 text-right">Inj cap ({fu.rate})</th>
+                <th className="px-2 py-1.5 text-right">Wdr cap ({fu.rate})</th>
                 <th className="px-2 py-1.5">Status</th>
               </tr>
             </thead>
@@ -513,14 +522,14 @@ function StoragePage() {
                   <tr key={r.gasDayStart} className="border-b last:border-b-0">
                     <td className="px-2 py-1 tabular-nums">{r.gasDayStart}</td>
                     <td className="px-2 py-1 uppercase">{country}</td>
-                    <td className="px-2 py-1 text-right tabular-nums">{fmt(twhToMcm(r.gasInStorage), 1)}</td>
+                    <td className="px-2 py-1 text-right tabular-nums">{fmt(twhToQ(r.gasInStorage), dg(1))}</td>
                     <td className="px-2 py-1 text-right tabular-nums">{fmt(r.full, 1)}</td>
-                    <td className="px-2 py-1 text-right tabular-nums">{fmt(twhToMcm(r.workingGasVolume), 1)}</td>
-                    <td className="px-2 py-1 text-right tabular-nums">{fmt(gwhToMcm(r.injection), 2)}</td>
-                    <td className="px-2 py-1 text-right tabular-nums">{fmt(gwhToMcm(r.withdrawal), 2)}</td>
-                    <td className="px-2 py-1 text-right tabular-nums">{fmt(gwhToMcm(net), 2)}</td>
-                    <td className="px-2 py-1 text-right tabular-nums">{fmt(gwhToMcm(r.injectionCapacity), 2)}</td>
-                    <td className="px-2 py-1 text-right tabular-nums">{fmt(gwhToMcm(r.withdrawalCapacity), 2)}</td>
+                    <td className="px-2 py-1 text-right tabular-nums">{fmt(twhToQ(r.workingGasVolume), dg(1))}</td>
+                    <td className="px-2 py-1 text-right tabular-nums">{fmt(gwhToQ(r.injection), dg(2))}</td>
+                    <td className="px-2 py-1 text-right tabular-nums">{fmt(gwhToQ(r.withdrawal), dg(2))}</td>
+                    <td className="px-2 py-1 text-right tabular-nums">{fmt(gwhToQ(net), dg(2))}</td>
+                    <td className="px-2 py-1 text-right tabular-nums">{fmt(gwhToQ(r.injectionCapacity), dg(2))}</td>
+                    <td className="px-2 py-1 text-right tabular-nums">{fmt(gwhToQ(r.withdrawalCapacity), dg(2))}</td>
                     <td className="px-2 py-1">{r.status ?? "–"}</td>
                   </tr>
                 );

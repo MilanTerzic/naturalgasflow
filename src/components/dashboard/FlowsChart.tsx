@@ -11,7 +11,8 @@ import {
   YAxis,
 } from "recharts";
 import { PALETTE, POINTS } from "@/lib/gas/config";
-import { fmtMcm, fmtShortDate } from "@/lib/gas/format";
+import { fmtShortDate } from "@/lib/gas/format";
+import { useFlowUnit } from "@/state/use-flow-unit";
 import type { FlowPointName, FlowRow } from "@/lib/gas/types";
 
 const POINT_COLORS = {
@@ -34,6 +35,7 @@ export function FlowsChart({
   dates: string[];
   today: string;
 }) {
+  const u = useFlowUnit();
   const flowByDate = new Map(flows.map((f) => [f.date, f]));
   const data = dates.map((date) => {
     const ts = Date.parse(`${date}T00:00:00Z`);
@@ -41,12 +43,12 @@ export function FlowsChart({
     const out: Record<string, number | null> = { ts };
 
     for (const key of Object.keys(POINTS) as FlowPointName[]) {
-      out[key] = date <= today && isPublished(row, key) ? (row?.[key] ?? 0) : null;
+      out[key] = date <= today && isPublished(row, key) ? u.conv(row?.[key] ?? 0) : null;
     }
 
     out.diff =
       date <= today && isPublished(row, "kireevo") && isPublished(row, "kiskundorozsma_2")
-        ? (row?.kireevo ?? 0) - (row?.kiskundorozsma_2 ?? 0)
+        ? u.conv((row?.kireevo ?? 0) - (row?.kiskundorozsma_2 ?? 0))
         : null;
     return out;
   });
@@ -70,8 +72,9 @@ export function FlowsChart({
         <YAxis
           tick={{ fontSize: 11 }}
           stroke={PALETTE.axis}
+          tickFormatter={(v: number) => u.axis(v)}
           label={{
-            value: "mcm/d",
+            value: u.rate,
             angle: -90,
             position: "insideLeft",
             offset: 12,
@@ -100,7 +103,7 @@ export function FlowsChart({
         />
         <Tooltip
           labelFormatter={(v) => fmtShortDate(new Date(Number(v)).toISOString().slice(0, 10))}
-          formatter={(v, n) => [typeof v === "number" ? `${fmtMcm(v)} mcm/d` : "–", n]}
+          formatter={(v, n) => [typeof v === "number" ? `${u.fmtConverted(v)} ${u.rate}` : "–", n]}
           contentStyle={{ fontSize: 12 }}
         />
         <Legend wrapperStyle={{ fontSize: 11, paddingTop: 8 }} iconType="line" />

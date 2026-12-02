@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import { Link } from "@tanstack/react-router";
 import { PALETTE, POINTS } from "@/lib/gas/config";
-import { fmtMcm, fmtShortDate } from "@/lib/gas/format";
+import { fmtShortDate } from "@/lib/gas/format";
+import { useFlowUnit } from "@/state/use-flow-unit";
 import { netRemainingInSerbiaMcm } from "@/lib/gas/flow-metrics";
 import type { FlowPointName } from "@/lib/gas/types";
 import { pointSource } from "@/lib/region/map-model";
@@ -23,6 +24,7 @@ const ORDER: Array<{ key: FlowPointName; short: string; dir: string; color: stri
  */
 export function FlowTape() {
   const { mode } = useDashboard();
+  const u = useFlowUnit();
   const { allocations, balance, today, isLoading } = useDashboardData();
 
   const { row, prev } = useMemo(() => {
@@ -42,9 +44,9 @@ export function FlowTape() {
       <Link
         to="/region"
         className="flex shrink-0 flex-col justify-center border-r px-3 leading-none transition-colors hover:bg-accent"
-        title="Latest ENTSOG Allocation, mcm/day. Open the Balkan flow map."
+        title={`Latest ENTSOG Allocation, ${u.rate}. Open the Balkan flow map.`}
       >
-        <span className="eyebrow !text-[9.5px]">Allocation · mcm/d</span>
+        <span className="eyebrow !text-[9.5px]">Allocation · {u.rate}</span>
         <span
           className={cn(
             "num mt-0.5 text-[11px]",
@@ -84,7 +86,7 @@ export function FlowTape() {
                   source && source !== "allocation" && "italic",
                 )}
               >
-                {value === null ? "—" : fmtMcm(value)}
+                {value === null ? "—" : u.fmt(value)}
               </span>
               {delta !== null && Math.abs(delta) >= 0.01 && (
                 <span
@@ -94,7 +96,7 @@ export function FlowTape() {
                   )}
                 >
                   {delta > 0 ? "▲" : "▼"}
-                  {Math.abs(delta).toFixed(2)}
+                  {u.fmt(Math.abs(delta))}
                 </span>
               )}
             </Link>
@@ -109,7 +111,7 @@ export function FlowTape() {
             Net in Serbia
           </span>
           <span className="num text-[13px] font-semibold text-foreground">
-            {net === null ? "—" : fmtMcm(net)}
+            {net === null ? "—" : u.fmt(net)}
           </span>
           {net !== null && netPrev !== null && Math.abs(net - netPrev) >= 0.01 && (
             <span
@@ -119,7 +121,7 @@ export function FlowTape() {
               )}
             >
               {net - netPrev > 0 ? "▲" : "▼"}
-              {Math.abs(net - netPrev).toFixed(2)}
+              {u.fmt(Math.abs(net - netPrev))}
             </span>
           )}
         </Link>
