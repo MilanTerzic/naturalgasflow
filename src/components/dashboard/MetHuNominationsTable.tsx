@@ -17,11 +17,13 @@ function inputValue(nominatedMwh: number | undefined, unit: Unit): string {
 }
 
 export function MetHuNominationsTable({
-  balance, today, nominations, loading, loadError, disabled,
+  balance, today, nominations, rbpBooked = {}, loading, loadError, disabled,
 }: {
   balance: BalanceRow[];
   today: string;
   nominations: MetHuNomination[];
+  /** RBP capacity booked at Kiskundorozsma 1 per gas day (mcm/d); provisional HU entry only. */
+  rbpBooked?: Record<string, number>;
   loading: boolean;
   loadError: string | null;
   disabled: boolean;
@@ -166,7 +168,12 @@ export function MetHuNominationsTable({
           <tbody>
             {rows.map((row) => {
               const saved = nominationByDate.get(row.date);
-               const observed = row.allocation?.supply_available ? row.allocation.kiskundorozsma_entry_mcm : null;
+              const allocated = row.allocation?.supply_available ? row.allocation.kiskundorozsma_entry_mcm : null;
+              // Until ENTSOG publishes the allocation, show RBP booked capacity as a provisional
+              // HU entry. As soon as an allocation exists it replaces the booking automatically.
+              const bookedRbp = rbpBooked[row.date];
+              const provisional = allocated == null && bookedRbp != null && row.date >= today;
+              const observed = provisional ? bookedRbp : allocated;
               const split = splitHungaryEntry(observed, saved?.nominated_mwh ?? null);
               const draft = drafts[row.date] ?? inputValue(saved?.nominated_mwh, unit);
               const edited = drafts[row.date] !== undefined;
@@ -180,6 +187,7 @@ export function MetHuNominationsTable({
                   </td>
                   <td className="px-3 py-2 text-right tabular-nums">
                     {observed == null ? "—" : fmtMcm(observed)}
+                    {provisional && <span className="ml-1 text-[10px] text-amber-700" title="RBP booked capacity, not an allocation">RBP</span>}
                   </td>
                   <td className="px-3 py-2">
                     <input
@@ -202,6 +210,9 @@ export function MetHuNominationsTable({
                     {split.othersMcm == null ? "—" : fmtMcm(split.othersMcm)}
                   </td>
                   <td className="px-3 py-2">
+                    {provisional && split.status !== "over_nomination" && (
+                      <div className="text-[10px] text-amber-700">Provisional: RBP booked, replaced by ENTSOG allocation</div>
+                    )}
                     {split.status === "split" ? (
                       <span className="text-emerald-700">Split saved</span>
                     ) : split.status === "default_zero" ? (
