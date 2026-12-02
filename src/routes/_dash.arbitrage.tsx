@@ -10,6 +10,7 @@ import {
   SpreadHistoryChart,
   WindowGrid,
 } from "@/components/arbitrage/HistorySections";
+import { HubSpreadGrid, TradeEconomics } from "@/components/arbitrage/EconomicsSections";
 import { n2, pct, sgn } from "@/components/arbitrage/format";
 import { ChartCard } from "@/components/dashboard/ChartCard";
 import {
@@ -226,6 +227,17 @@ function ArbitragePage() {
       </div>
 
       <RouteEconomics routes={d.routes} />
+
+      {d.routes[0] && (
+        <div className="grid gap-4 xl:grid-cols-2">
+          <HubSpreadGrid
+            deliveryDay={d.routes[0].deliveryDay}
+            series={d.dayAhead}
+            routes={d.routes}
+          />
+          <TradeEconomics routes={d.routes} />
+        </div>
+      )}
 
       <div className="grid gap-4 xl:grid-cols-2">
         <ChartCard

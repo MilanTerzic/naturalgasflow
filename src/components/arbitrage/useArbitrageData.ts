@@ -59,7 +59,7 @@ export function useArbitrageData(opts: { excludeCrisis: boolean; today?: string 
   const fx = fxQ.data?.fx ?? null;
 
   // Merge stored/imported history with the live feeds (live wins unless only provisional).
-  const series = useMemo(() => {
+  const { series, dayAhead } = useMemo(() => {
     const hist = historyQ.data?.series;
     const live = pricesQ.data?.hubs;
     const out = {} as Record<Hub, DailyPrice[]>;
@@ -74,6 +74,9 @@ export function useArbitrageData(opts: { excludeCrisis: boolean; today?: string 
         .map((p) => ({ date: p.date, price: p.price, final: p.final }));
       out[h] = mergeDaily(stored, now);
     }
+    // Day-ahead prices only, before the TTF front-month stand-in below: the hub spread grid
+    // must compare like with like.
+    const dayAhead = { ...out };
     // TTF day-ahead history is short (exports often carry only futures): where it is
     // missing, use the front-month settlement of the previous trading day as the TTF level.
     const fm: DailyPrice[] = (hist?.TTF_MA ?? []).map((p) => ({
@@ -82,7 +85,7 @@ export function useArbitrageData(opts: { excludeCrisis: boolean; today?: string 
       final: true,
     }));
     out.TTF = mergeDaily(fm, out.TTF);
-    return out;
+    return { series: out, dayAhead };
   }, [historyQ.data, pricesQ.data]);
 
   const forward = useMemo(() => {
@@ -241,6 +244,7 @@ export function useArbitrageData(opts: { excludeCrisis: boolean; today?: string 
     today,
     fx,
     series,
+    dayAhead,
     rows,
     routes,
     forecasts,
