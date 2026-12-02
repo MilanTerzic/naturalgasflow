@@ -1,9 +1,6 @@
 import {
   BIH_SHARE,
   CONVERSION_MCM_TO_GWH,
-  DEMAND_TEMP_FLOOR_C,
-  POLY_TERM_MULTIPLIERS,
-  WORKBOOK_MCM_TO_GWH,
   DOMESTIC_PRODUCTION_MCM,
   LINEAR_COEFFS,
   POLY_COEFFS,
@@ -56,14 +53,7 @@ export function ModelPanel({
             y = {POLY_COEFFS[0]}·x³ {POLY_COEFFS[1]}·x² {POLY_COEFFS[2]}·x + {POLY_COEFFS[3]}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            y = Serbian daily demand · x = smoothed temperature (0.15 × previous day + 0.70 × day +
-            0.15 × next day, °C), floored at {DEMAND_TEMP_FLOOR_C} °C. As in the balance workbook,
-            each term is scaled by its calibration multiplier (x³ ×{POLY_TERM_MULTIPLIERS[0].toFixed(3)},
-            x² ×{POLY_TERM_MULTIPLIERS[1].toFixed(3)}, x ×{POLY_TERM_MULTIPLIERS[2].toFixed(3)},
-            constant ×{POLY_TERM_MULTIPLIERS[3].toFixed(3)}). The result is in workbook mcm
-            (1 mcm = {WORKBOOK_MCM_TO_GWH} GWh) and is converted to dashboard mcm
-            (1 mcm = {CONVERSION_MCM_TO_GWH} GWh) at equal energy. The workbook's per-day manual
-            adjustments are not copied; use Curve shift for those.
+            y = Serbian daily demand (mcm/day) · x = Belgrade 2-day average temperature (°C).
           </p>
           <Table className="mt-2">
             <TableHeader>
@@ -157,15 +147,12 @@ export function ModelPanel({
               <TableRow>
                 <TableCell>Energy conversion</TableCell>
                 <TableCell className="text-right tabular-nums">1 mcm = {CONVERSION_MCM_TO_GWH} GWh</TableCell>
-                <TableCell className="text-xs text-muted-foreground">
-                  ENTSOG-derived volumes (GCV ≈ 10.55 kWh/m³). The demand regression is calibrated
-                  at {WORKBOOK_MCM_TO_GWH} GWh/mcm and converted before it is compared with supply.
-                </TableCell>
+                <TableCell className="text-xs text-muted-foreground">GCV ≈ 10.55 kWh/m³.</TableCell>
               </TableRow>
               <TableRow>
                 <TableCell>Curve shift</TableCell>
                 <TableCell className="text-right tabular-nums">{curveShift.toFixed(2)} mcm/day</TableCell>
-                <TableCell className="text-xs text-muted-foreground">Added to the regression result in workbook mcm (like the workbook's per-day adjustments).</TableCell>
+                <TableCell className="text-xs text-muted-foreground">Applied after base regression result.</TableCell>
               </TableRow>
               <TableRow>
                 <TableCell>Curve distortion</TableCell>
