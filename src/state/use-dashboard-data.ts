@@ -19,6 +19,25 @@ export interface DashboardData {
   isLoading: boolean;
   todayFallback: boolean; // true when today's allocation inputs were carried over
   refreshedAt: string;
+  /** Raw fetch status of each live source, for the data-health view. */
+  sourceMeta: SourceMeta;
+}
+
+export interface FetchMeta {
+  loading: boolean;
+  fetchedAt: string | null;
+  sourceUpdatedAt: string | null;
+  error: string | null;
+  warnings: string[];
+}
+
+export interface SourceMeta {
+  mode: "live" | "dummy";
+  from: string;
+  rangeFutureDays: number;
+  allocations: FetchMeta;
+  physicalFlows: FetchMeta;
+  temperatures: FetchMeta & { provider: string | null };
 }
 
 export function useDashboardData(): DashboardData {
@@ -202,7 +221,31 @@ export function useDashboardData(): DashboardData {
     }
   }
 
+  const entsogMeta = (q: typeof allocationQuery): FetchMeta => ({
+    loading: q.isLoading,
+    fetchedAt: q.data?.fetchedAt ?? null,
+    sourceUpdatedAt: q.data?.sourceUpdatedAt || null,
+    error: q.data?.error ?? (q.isError ? "unreachable" : null),
+    warnings: q.data?.warnings ?? [],
+  });
+  const sourceMeta: SourceMeta = {
+    mode: s.mode,
+    from,
+    rangeFutureDays: s.rangeFutureDays,
+    allocations: entsogMeta(allocationQuery),
+    physicalFlows: entsogMeta(flowQuery),
+    temperatures: {
+      loading: tempQuery.isLoading,
+      fetchedAt: tempQuery.data?.fetchedAt ?? null,
+      sourceUpdatedAt: null,
+      error: tempQuery.data?.error ?? (tempQuery.isError ? "unreachable" : null),
+      warnings: tempQuery.data?.warning ? [tempQuery.data.warning] : [],
+      provider: tempQuery.data?.provider ?? null,
+    },
+  };
+
   return {
+    sourceMeta,
     balance,
     flows,
     allocations: balanceFlows,

@@ -18,6 +18,7 @@ import { Route as DashBalanceRouteImport } from './routes/_dash.balance'
 import { Route as DashCapacityRouteImport } from './routes/_dash.capacity'
 import { Route as DashFlowsRouteImport } from './routes/_dash.flows'
 import { Route as DashModelRouteImport } from './routes/_dash.model'
+import { Route as DashHealthRouteImport } from './routes/_dash.health'
 import { Route as DashRegionRouteImport } from './routes/_dash.region'
 import { Route as DashSrbijagasRouteImport } from './routes/_dash.srbijagas'
 import { Route as DashStorageRouteImport } from './routes/_dash.storage'
@@ -67,6 +68,11 @@ const DashModelRoute = DashModelRouteImport.update({
   path: '/model',
   getParentRoute: () => DashRoute,
 } as any)
+const DashHealthRoute = DashHealthRouteImport.update({
+  id: '/health',
+  path: '/health',
+  getParentRoute: () => DashRoute,
+} as any)
 const DashRegionRoute = DashRegionRouteImport.update({
   id: '/region',
   path: '/region',
@@ -97,6 +103,7 @@ export interface FileRoutesByFullPath {
   '/capacity': typeof DashCapacityRoute
   '/flows': typeof DashFlowsRoute
   '/model': typeof DashModelRoute
+  '/health': typeof DashHealthRoute
   '/region': typeof DashRegionRoute
   '/srbijagas': typeof DashSrbijagasRoute
   '/storage': typeof DashStorageRoute
@@ -111,6 +118,7 @@ export interface FileRoutesByTo {
   '/capacity': typeof DashCapacityRoute
   '/flows': typeof DashFlowsRoute
   '/model': typeof DashModelRoute
+  '/health': typeof DashHealthRoute
   '/region': typeof DashRegionRoute
   '/srbijagas': typeof DashSrbijagasRoute
   '/storage': typeof DashStorageRoute
@@ -127,6 +135,7 @@ export interface FileRoutesById {
   '/_dash/capacity': typeof DashCapacityRoute
   '/_dash/flows': typeof DashFlowsRoute
   '/_dash/model': typeof DashModelRoute
+  '/_dash/health': typeof DashHealthRoute
   '/_dash/region': typeof DashRegionRoute
   '/_dash/srbijagas': typeof DashSrbijagasRoute
   '/_dash/storage': typeof DashStorageRoute
@@ -143,6 +152,7 @@ export interface FileRouteTypes {
     | '/capacity'
     | '/flows'
     | '/model'
+    | '/health'
     | '/region'
     | '/srbijagas'
     | '/storage'
@@ -157,6 +167,7 @@ export interface FileRouteTypes {
     | '/capacity'
     | '/flows'
     | '/model'
+    | '/health'
     | '/region'
     | '/srbijagas'
     | '/storage'
@@ -172,6 +183,7 @@ export interface FileRouteTypes {
     | '/_dash/capacity'
     | '/_dash/flows'
     | '/_dash/model'
+    | '/_dash/health'
     | '/_dash/region'
     | '/_dash/srbijagas'
     | '/_dash/storage'
@@ -251,6 +263,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashModelRouteImport
       parentRoute: typeof DashRoute
     }
+    '/_dash/health': {
+      id: '/_dash/health'
+      path: '/health'
+      fullPath: '/health'
+      preLoaderRoute: typeof DashHealthRouteImport
+      parentRoute: typeof DashRoute
+    }
     '/_dash/region': {
       id: '/_dash/region'
       path: '/region'
@@ -288,6 +307,7 @@ interface DashRouteChildren {
   DashCapacityRoute: typeof DashCapacityRoute
   DashFlowsRoute: typeof DashFlowsRoute
   DashModelRoute: typeof DashModelRoute
+  DashHealthRoute: typeof DashHealthRoute
   DashRegionRoute: typeof DashRegionRoute
   DashSrbijagasRoute: typeof DashSrbijagasRoute
   DashStorageRoute: typeof DashStorageRoute
@@ -299,6 +319,7 @@ const DashRouteChildren: DashRouteChildren = {
   DashCapacityRoute: DashCapacityRoute,
   DashFlowsRoute: DashFlowsRoute,
   DashModelRoute: DashModelRoute,
+  DashHealthRoute: DashHealthRoute,
   DashRegionRoute: DashRegionRoute,
   DashSrbijagasRoute: DashSrbijagasRoute,
   DashStorageRoute: DashStorageRoute,
