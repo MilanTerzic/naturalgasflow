@@ -30,6 +30,7 @@ import {
 } from "@/lib/data/entsog-regional.functions";
 import { fetchGasPrices, type HubPrices } from "@/lib/data/gas-prices.functions";
 import { fetchRbpBookings } from "@/lib/data/rbp-bookings.functions";
+import { dailyBookings as pickDailyBookings } from "@/lib/rbp/bookings";
 import { fetchBelgradeTemperaturesWithBrowserFallback } from "@/lib/data/temperatures-browser";
 import {
   BIH_SHARE,
@@ -809,7 +810,14 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     peakBgHu: digest?.peakBgHu ?? null,
     peakHuBg: digest?.peakHuBg ?? null,
   });
+  // Daily (RBP Day-ahead) bookings of Gastrans and Transportgas Srbija, flow and reverse,
+  // for the running gas day and the delivery day once its auction results are out.
+  const dailyBk = pickDailyBookings(
+    (rbpQ.data?.points ?? []).flatMap((p) => p.daily ?? []),
+    [today, deliveryDay],
+  );
   const baseAlerts = buildAlerts({
+    dailyBookings: dailyBk,
     flowDay,
     borderPoints: CORRIDORS.filter((c) => c.group === "serbia").map((c) => ({
       name: c.name,
@@ -1323,6 +1331,11 @@ function Newsletter({ today, token }: { today: string; token: string }) {
           Pipe = last {pipeHistory.length} gas days: filled area = flow, pipe height = firm
           technical capacity (dashed line where technical changed).
         </p>
+        <DailyBookingsTable
+          bookings={dailyBk}
+          days={[today, deliveryDay]}
+          unavailable={rbpQ.isError}
+        />
         {rbpQ.isError && (
           <div className="mt-2">
             <Unavailable>RBP bookings unavailable.</Unavailable>
@@ -1804,6 +1817,58 @@ function CapacityTable({
         })}
       </tbody>
     </table>
+  );
+}
+
+function DailyBookingsTable({
+  bookings,
+  days,
+  unavailable,
+}: {
+  bookings: ReturnType<typeof pickDailyBookings>;
+  days: string[];
+  unavailable: boolean;
+}) {
+  if (unavailable) return null;
+  return (
+    <div className="mt-4">
+      <div className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+        Daily bookings (RBP day-ahead) · Gastrans and Transportgas Srbija
+      </div>
+      {bookings.length === 0 ? (
+        <p className="mt-1 text-[12px] text-muted-foreground">
+          No daily booking on RBP for {days.map(shortDay).join(" or ")} (flow or reverse).
+        </p>
+      ) : (
+        <table className="mt-1 w-full text-[13px]">
+          <thead className="text-left text-[11px] tracking-wide text-muted-foreground uppercase">
+            <tr>
+              <th className="py-1">Gas day</th>
+              <th className="py-1">TSO</th>
+              <th className="py-1">Point</th>
+              <th className="py-1">Direction</th>
+              <th className="py-1 text-right">Booked mcm/d</th>
+            </tr>
+          </thead>
+          <tbody className="num">
+            {bookings.map((b) => (
+              <tr key={`${b.day}${b.tso}${b.point}${b.direction}`} className="border-t">
+                <td className="py-1.5">{shortDay(b.day)}</td>
+                <td className="py-1.5">{b.tso}</td>
+                <td className="py-1.5">{b.point}</td>
+                <td className="py-1.5">{b.direction}</td>
+                <td className="py-1.5 text-right">{n2(b.mcm)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <p className="mt-1 text-[11px] text-muted-foreground">
+        Closed day-ahead auctions with a published allocation; within-day auctions and long-term
+        contracts outside RBP are not included. The D+1 day appears once its results are out
+        (~17:30 CET).
+      </p>
+    </div>
   );
 }
 

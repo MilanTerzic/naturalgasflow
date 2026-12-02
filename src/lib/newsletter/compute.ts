@@ -6,6 +6,7 @@
 import { serbiaBalanceForRow } from "../region/serbia-balance";
 import { pointSource } from "../region/map-model";
 import type { BalanceRow, FlowPointName, FlowRow } from "../gas/types";
+import type { DailyBooking } from "../rbp/bookings";
 
 export const FLOW_POINTS: FlowPointName[] = [
   "kalotina",
@@ -430,6 +431,40 @@ export const ALERT_THRESHOLDS = {
   hubSpread: 5,
 } as const;
 
+
+const shortPoint = (p: string) =>
+  p.startsWith("Kireevo")
+    ? "Kireevo"
+    : p === "Kiskundorozsma 2"
+      ? "Kiskundorozsma 2"
+      : p.startsWith("Serbia Virtual")
+        ? "Serbia VP"
+        : p.startsWith("Kalotina")
+          ? "Kalotina"
+          : p.startsWith("Kiskundorozsma")
+            ? "Kiskundorozsma 1"
+            : p === "IP Loznica"
+              ? "Loznica"
+              : p;
+
+/**
+ * Daily (RBP Day-ahead) bookings of Gastrans and Transportgas Srbija, one line per gas day
+ * and TSO, listing every point and direction (flow or reverse) that was booked. Days or TSOs
+ * with no booking produce no line: an empty list means "nothing booked", not "unknown".
+ */
+export function dailyBookingLines(bookings: DailyBooking[]): Array<{ tso: string; day: string; text: string }> {
+  const groups = new Map<string, DailyBooking[]>();
+  for (const b of bookings) {
+    const k = `${b.day}|${b.tso}`;
+    groups.set(k, [...(groups.get(k) ?? []), b]);
+  }
+  return [...groups.entries()].map(([k, list]) => {
+    const [day, tso] = k.split("|");
+    const parts = list.map((b) => `${shortPoint(b.point)} ${b.direction} ${f2(b.mcm)} mcm/d`);
+    return { tso, day, text: `Daily booking on RBP, ${tso}, gas day ${day}: ${parts.join("; ")}.` };
+  });
+}
+
 export interface Alert {
   level: "high" | "watch";
   text: string;
@@ -455,6 +490,8 @@ export interface AlertInput {
     spreadTtf: number | null;
     spreadDay: string | null;
   }>;
+  /** RBP Day-ahead bookings (Gastrans, Transportgas Srbija) for the days to report. */
+  dailyBookings?: DailyBooking[];
 }
 
 /** Only what crossed a threshold; an empty list means "nothing unusual". */
@@ -509,5 +546,7 @@ export function buildAlerts(i: AlertInput): Alert[] {
       text: `${p.hub} ${p.spreadTtf > 0 ? "premium" : "discount"} to TTF €${f2(Math.abs(p.spreadTtf))}/MWh (${p.spreadDay}).`,
     });
   }
+  for (const l of dailyBookingLines(i.dailyBookings ?? []))
+    out.push({ level: "watch", text: l.text });
   return out.sort((a, b) => (a.level === b.level ? 0 : a.level === "high" ? -1 : 1));
 }

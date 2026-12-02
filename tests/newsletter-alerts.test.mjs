@@ -1,6 +1,7 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { buildAlerts, d1Check, d1CheckSentence } from "../src/lib/newsletter/compute.ts";
+import { dailyBookings, rbpDirection } from "../src/lib/rbp/bookings.ts";
 import { mergeHistory } from "../src/lib/prices/hub-history.server.ts";
 
 const base = {
@@ -73,4 +74,36 @@ test("stored price history: live fills in, provisional never replaces final", ()
       ["2026-11-25", 92],
     ],
   );
+});
+
+const alloc = (o) => ({
+  auctionCode: "x", point: "Kireevo (BG) / Zaychar (RS)", product: "Day ahead", status: "Closed",
+  from: "2026-12-02", to: "2026-12-03", exitTso: "Bulgartransgaz EAD",
+  entryTso: "Gastrans d.o.o. Novi Sad", offeringTso: "Gastrans d.o.o. Novi Sad",
+  unit: "kWh/h", offeredMcm: 20, allocatedMcm: 2.5, ...o,
+});
+
+test("daily bookings: flow and reverse by TSO, Day-ahead only, in alerts", () => {
+  const list = dailyBookings(
+    [
+      alloc({}),
+      alloc({ auctionCode: "y", allocatedMcm: 1 }),
+      alloc({ point: "Kiskundorozsma 2", exitTso: "FGSZ Zrt.", entryTso: "Gastrans d.o.o. Novi Sad", allocatedMcm: 0.8 }),
+      alloc({ point: "Kalotina (BG)/Dimitrovgrad (RS)", offeringTso: "Transportgas Srbija doo", exitTso: "Bulgartransgaz EAD", entryTso: "Transportgas Srbija doo", allocatedMcm: 0.4 }),
+      alloc({ product: "Monthly", allocatedMcm: 9 }),
+      alloc({ allocatedMcm: null }),
+      alloc({ from: "2026-12-05", to: "2026-12-06" }),
+    ],
+    ["2026-12-02", "2026-12-03"],
+  );
+  assert.equal(list.length, 3);
+  const kir = list.find((b) => b.point.startsWith("Kireevo"));
+  assert.equal(kir.mcm, 3.5);
+  assert.equal(kir.reverse, false);
+  assert.equal(list.find((b) => b.point === "Kiskundorozsma 2").reverse, true);
+  const out = buildAlerts({ ...base, dailyBookings: list });
+  assert.ok(out.some((a) => /Daily booking on RBP, Gastrans, gas day 2026-12-02: .*Kireevo BG→RS \(flow\) 3\.50 .*Kiskundorozsma 2 HU→RS \(reverse\) 0\.80/.test(a.text)));
+  assert.ok(out.some((a) => /Daily booking on RBP, Transportgas Srbija, gas day 2026-12-02: Kalotina direction n\/a 0\.40/.test(a.text)));
+  assert.deepEqual(buildAlerts({ ...base, dailyBookings: [] }), []);
+  assert.equal(rbpDirection(alloc({ exitTso: "Gastrans d.o.o. Novi Sad", entryTso: "Bulgartransgaz EAD" })).reverse, true);
 });

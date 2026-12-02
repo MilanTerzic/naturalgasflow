@@ -180,3 +180,87 @@ export function aggregateByDay(
   }
   return { days, unpublished };
 }
+
+// ------------------------------------------------------------------ daily bookings by TSO
+
+export type RbpTsoGroup = "Gastrans" | "Transportgas Srbija";
+
+export interface DailyBooking {
+  /** Gas day the capacity is valid for. */
+  day: string;
+  tso: RbpTsoGroup;
+  point: string;
+  /** Short flow description, e.g. "BG→RS (flow)" or "RS→BG (reverse)". */
+  direction: string;
+  reverse: boolean;
+  mcm: number;
+  auctions: number;
+}
+
+const tsoGroup = (name: string): RbpTsoGroup | null =>
+  /gastrans/i.test(name) ? "Gastrans" : /transportgas/i.test(name) ? "Transportgas Srbija" : null;
+
+const nameHas = (name: string, re: RegExp) => re.test(name);
+
+/**
+ * Direction of an auction from RBP's own exit/entry TSOs (capacity is bought from the exit
+ * TSO's system into the entry TSO's). Unknown pairs return null: the booking is still listed
+ * by point, just without a flow/reverse label, never guessed.
+ */
+export function rbpDirection(a: RbpAllocation): { label: string; reverse: boolean } | null {
+  const ex = a.exitTso;
+  const en = a.entryTso;
+  const bg = (n: string) => nameHas(n, /bulgartransgaz/i);
+  const hu = (n: string) => nameHas(n, /fgsz/i);
+  const gt = (n: string) => nameHas(n, /gastrans/i);
+  const tg = (n: string) => nameHas(n, /transportgas/i);
+  if (a.point.startsWith("Kireevo")) {
+    if (bg(ex) && gt(en)) return { label: "BG→RS", reverse: false };
+    if (gt(ex) && bg(en)) return { label: "RS→BG", reverse: true };
+  }
+  if (a.point === "Kiskundorozsma 2") {
+    if (gt(ex) && hu(en)) return { label: "RS→HU", reverse: false };
+    if (hu(ex) && gt(en)) return { label: "HU→RS", reverse: true };
+  }
+  if (a.point === "Serbia Virtual Point Gastrans") {
+    if (gt(ex) && tg(en)) return { label: "Gastrans→Transportgas", reverse: false };
+    if (tg(ex) && gt(en)) return { label: "Transportgas→Gastrans", reverse: true };
+  }
+  return null;
+}
+
+/**
+ * Closed Day-ahead (daily) auctions with a published allocation > 0, per gas day in
+ * [from, to] inclusive of listed days, grouped by TSO, point and direction. The TSO is the
+ * offering TSO. Auctions with no published allocation are left out (not zero).
+ */
+export function dailyBookings(allocations: RbpAllocation[], days: string[]): DailyBooking[] {
+  const want = new Set(days);
+  const map = new Map<string, DailyBooking>();
+  for (const a of allocations) {
+    if (a.product !== "Day ahead" || a.allocatedMcm == null || a.allocatedMcm <= 0) continue;
+    const tso = tsoGroup(a.offeringTso);
+    if (!tso) continue;
+    const dir = rbpDirection(a);
+    for (let d = a.from; d < a.to; d = addDays(d, 1)) {
+      if (!want.has(d)) continue;
+      const direction = dir ? `${dir.label} (${dir.reverse ? "reverse" : "flow"})` : "direction n/a";
+      const key = `${d}|${tso}|${a.point}|${direction}`;
+      const cur = map.get(key) ?? {
+        day: d,
+        tso,
+        point: a.point,
+        direction,
+        reverse: dir?.reverse ?? false,
+        mcm: 0,
+        auctions: 0,
+      };
+      cur.mcm += a.allocatedMcm;
+      cur.auctions += 1;
+      map.set(key, cur);
+    }
+  }
+  return [...map.values()]
+    .map((b) => ({ ...b, mcm: +b.mcm.toFixed(4) }))
+    .sort((a, b) => a.day.localeCompare(b.day) || a.tso.localeCompare(b.tso) || a.point.localeCompare(b.point));
+}

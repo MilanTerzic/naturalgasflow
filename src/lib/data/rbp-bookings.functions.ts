@@ -25,6 +25,8 @@ export interface RbpPointBookings {
   days: RbpDay[];
   /** Closed auctions with a published allocation > 0, newest first. */
   auctions: RbpAllocation[];
+  /** All closed Day-ahead allocations > 0 in the window (uncapped), for daily-booking alerts. */
+  daily: RbpAllocation[];
   unpublished: number;
 }
 
@@ -129,6 +131,7 @@ export const fetchRbpBookings = createServerFn({ method: "POST" })
           ...p,
           days,
           unpublished,
+          daily: unique.filter((a) => a.product === "Day ahead" && (a.allocatedMcm ?? 0) > 0),
           auctions: unique
             .filter((a) => (a.allocatedMcm ?? 0) > 0)
             .sort((a, b) => b.from.localeCompare(a.from))
