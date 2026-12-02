@@ -7,6 +7,7 @@
 
 import { BELGRADE_LAT, BELGRADE_LON } from "@/lib/gas/config";
 import type { TempRow } from "@/lib/gas/types";
+import { CITIES, fetchArbitrageWeather } from "./arbitrage.functions";
 import { fetchBelgradeTemperatures, type TempFetchResult } from "./openmeteo.functions";
 
 type Daily = { daily?: { time?: string[]; temperature_2m_mean?: (number | null)[] } };
@@ -35,11 +36,12 @@ function collect(json: Daily, from: string, to: string, out: Map<string, number>
 export async function fetchOpenMeteoInBrowser(
   from: string,
   to: string,
+  at: { lat: number; lon: number } = { lat: BELGRADE_LAT, lon: BELGRADE_LON },
 ): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   const today = new Date().toISOString().slice(0, 10);
   const archiveEnd = to < today ? to : today;
-  const base = `latitude=${BELGRADE_LAT}&longitude=${BELGRADE_LON}&daily=temperature_2m_mean&timezone=Europe%2FBelgrade`;
+  const base = `latitude=${at.lat}&longitude=${at.lon}&daily=temperature_2m_mean&timezone=Europe%2FBelgrade`;
   if (from <= archiveEnd) {
     for (let y = Number(from.slice(0, 4)); y <= Number(archiveEnd.slice(0, 4)); y++) {
       const s = y === Number(from.slice(0, 4)) ? from : `${y}-01-01`;
@@ -100,4 +102,29 @@ export async function fetchBelgradeTemperaturesWithBrowserFallback(args: {
   } catch {
     return server;
   }
+}
+
+type City = keyof typeof CITIES;
+
+/**
+ * Budapest and Sofia temperatures for the arbitrage fundamentals: the server function
+ * first; a city the server could not fetch (Open-Meteo refuses the shared server IP with
+ * HTTP 429) is fetched from the browser instead. A city that fails both ways stays empty
+ * and is named in `error`, so the fundamentals model reports it instead of guessing.
+ */
+export async function fetchArbitrageWeatherWithBrowserFallback(args: { from: string; to: string }) {
+  const server = await fetchArbitrageWeather({ data: args });
+  const temps = { ...server.temps } as Record<City, Record<string, number>>;
+  const errors: string[] = [];
+  for (const city of Object.keys(CITIES) as City[]) {
+    if (Object.keys(temps[city] ?? {}).length) continue;
+    try {
+      const om = await fetchOpenMeteoInBrowser(args.from, args.to, CITIES[city]);
+      if (om.size) temps[city] = Object.fromEntries(om);
+      else errors.push(`${city}: no data`);
+    } catch (err) {
+      errors.push(`${city}: ${err instanceof Error ? err.message : "failed"} (server and browser)`);
+    }
+  }
+  return { temps, error: errors.length ? errors.join("; ") : null };
 }

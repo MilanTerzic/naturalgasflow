@@ -4,10 +4,10 @@ import { fetchGasPrices } from "@/lib/data/gas-prices.functions";
 import { fetchTariffFx } from "@/lib/data/fx.functions";
 import { fetchAgsiStorage } from "@/lib/data/agsi.functions";
 import {
-  fetchArbitrageWeather,
   fetchPriceHistory,
   listArbitrageForecasts,
 } from "@/lib/data/arbitrage.functions";
+import { fetchArbitrageWeatherWithBrowserFallback } from "@/lib/data/temperatures-browser";
 import { computeAll, type RouteResult } from "@/lib/gas/arbitrage";
 import {
   ROUTE_BG_HU,
@@ -111,7 +111,8 @@ export function useArbitrageData(opts: { excludeCrisis: boolean; today?: string 
 
   const weatherQ = useQuery({
     queryKey: ["arb-weather", firstDay, today],
-    queryFn: () => fetchArbitrageWeather({ data: { from: firstDay, to: addDays(today, 16) } }),
+    queryFn: () =>
+      fetchArbitrageWeatherWithBrowserFallback({ from: firstDay, to: addDays(today, 16) }),
     staleTime: 3 * HOUR,
     enabled: rows.length > 0,
   });
