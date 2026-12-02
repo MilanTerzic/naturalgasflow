@@ -245,6 +245,8 @@ export function useArbitrageData(opts: { excludeCrisis: boolean; today?: string 
     fx,
     series,
     dayAhead,
+    /** Temperatures by city and storage fill by country, as fed to the fundamentals model. */
+    sources,
     rows,
     routes,
     forecasts,
