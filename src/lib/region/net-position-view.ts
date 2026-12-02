@@ -102,9 +102,10 @@ export function buildNetRows(args: {
           production: avg((b) => b.domestic_production_mcm) ?? 0,
           storage:
             avg((b) =>
-              (b.balance_available ?? b.supply_available)
-                ? b.storage_withdrawal_mcm - b.storage_injection_mcm
-                : null,
+              // Skip days whose storage balance could not be computed (flag set by buildBalance).
+              b.balance_available === false
+                ? null
+                : b.storage_withdrawal_mcm - b.storage_injection_mcm,
             ) ?? 0,
           consumption: avg((b) => (b.is_forecast ? null : b.demand_mcm)),
           outsideNet: ["storage", "production"],
