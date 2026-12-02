@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { Fuel, LogOut } from "lucide-react";
 import { FlowTape } from "@/components/dashboard/FlowTape";
+import { DataHealthPill } from "@/components/health/DataHealthPill";
 import { Sidebar } from "@/components/dashboard/Sidebar";
 import { ThemeToggle } from "@/components/dashboard/ThemeToggle";
 import { DashboardProvider } from "@/state/dashboard-context";
@@ -32,6 +33,7 @@ const TABS = [
   { to: "/storage", label: "Gas Storage" },
   { to: "/arbitrage", label: "HU ↔ BG Arbitrage" },
   { to: "/model", label: "Model & Assumptions" },
+  { to: "/health", label: "Data health" },
 ] as const;
 
 function DashLayout() {
@@ -85,6 +87,7 @@ function DashLayout() {
                   </Link>
                 ))}
               </nav>
+              <DataHealthPill />
               <ThemeToggle />
               <button
                 type="button"
