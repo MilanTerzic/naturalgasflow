@@ -133,7 +133,7 @@ export function useDataHealth({ extended = false }: { extended?: boolean } = {})
     if (extended && pricesQ.data) {
       for (const hub of Object.keys(pricesQ.data.hubs) as HubId[]) {
         const h = pricesQ.data.hubs[hub];
-        const days = h.points.map((p) => p.date);
+        const days = h.points.map((p) => p.date).filter((d): d is string => Boolean(d));
         const latest = [...days].sort().pop() ?? today;
         inputs.push({
           id: `price-${hub}`,
