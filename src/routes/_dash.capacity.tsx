@@ -235,6 +235,7 @@ function CapacityPage() {
           toISO: `${calendarYear}-12-31`,
         }).rows,
         flows: dummyFlows(dates),
+        source: "dummy" as const,
       };
     }
 
@@ -242,6 +243,7 @@ function CapacityPage() {
       return {
         capacity: calendar2026CapacityQuery.data!.capacity,
         flows: calendar2026FlowsQuery.data?.data ?? [],
+        source: "live" as const,
       };
     }
 
@@ -249,9 +251,12 @@ function CapacityPage() {
       fromISO: calendar2026FromISO,
       toISO: calendar2026ToISO,
     });
+    // Live capacity for the calendar is unavailable: fall back to the stored ENTSOG snapshot,
+    // and say so on screen (rendered below) rather than silently.
     return {
       capacity: fallback.capacity,
       flows: fallback.flows,
+      source: "snapshot" as const,
     };
   }, [
     mode,
@@ -328,6 +333,17 @@ function CapacityPage() {
       {warnings.length > 0 && (
         <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
           {warnings.slice(0, 3).join(" ")}
+        </div>
+      )}
+
+      {mode === "live" && calendar2026.source === "snapshot" && (
+        <div className="rounded-md border border-[var(--status-serious)] bg-card px-3 py-2 text-xs text-ink-2">
+          {calendar2026CapacityQuery.isLoading
+            ? `Loading live ENTSOG capacity for ${calendarYear}.`
+            : `Live ENTSOG capacity for the ${calendarYear} calendar is unavailable.`}{" "}
+          Meanwhile the calendar chart
+          shows the stored ENTSOG snapshot ({fmtShortDate(SNAPSHOT_RANGE.fromISO)} to{" "}
+          {fmtShortDate(SNAPSHOT_RANGE.toISO)}) and is empty outside that range.
         </div>
       )}
 
