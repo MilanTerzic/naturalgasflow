@@ -32,6 +32,7 @@ const TABS = [
   { to: "/srbijagas", label: "Srbijagas Full Supply" },
   { to: "/storage", label: "Gas Storage" },
   { to: "/arbitrage", label: "HU ↔ BG Arbitrage" },
+  { to: "/outlook", label: "Price outlook" },
   { to: "/model", label: "Model & Assumptions" },
   { to: "/health", label: "Data health" },
 ] as const;
