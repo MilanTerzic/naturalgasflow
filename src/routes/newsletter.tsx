@@ -78,6 +78,7 @@ import {
   type PriceDayRow,
   type StorageRow,
 } from "@/lib/newsletter/compute";
+import { NEWSLETTER_SECTIONS, sectionNumber, whatChanged } from "@/lib/newsletter/headline";
 import { COUNTRY_PRICING, HUBS, type HubId } from "@/lib/prices/hubs";
 import { buildLinkValues, pointSource } from "@/lib/region/map-model";
 import { buildNetRows } from "@/lib/region/net-position-view";
@@ -288,11 +289,20 @@ function Section({
 }) {
   return (
     <section data-shot={shot} className="rounded-lg border bg-card p-4">
-      <h2 className="text-[17px] font-semibold text-foreground">{title}</h2>
+      <h2 className="text-[17px] font-semibold text-foreground">
+        <SectionNo shot={shot} />
+        {title}
+      </h2>
       {subtitle && <p className="mt-0.5 text-[13px] text-muted-foreground">{subtitle}</p>}
       <div className="mt-3 overflow-x-auto">{children}</div>
     </section>
   );
+}
+
+/** Fixed section number ("§4"), so readers can reply about a block by its number. */
+function SectionNo({ shot }: { shot: string }) {
+  const n = sectionNumber(shot);
+  return n === null ? null : <span className="mr-1.5 text-[var(--flow)]">§{n}</span>;
 }
 
 function Unavailable({ children }: { children: ReactNode }) {
@@ -882,10 +892,34 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     );
   }
 
+  // "What changed" headline: the largest moves against their usual size, from figures above.
+  const headlineStorage = storageRs ?? storageEu;
+  const headline = whatChanged({
+    net: { value: net.net, change: net.change },
+    demand: {
+      today: balance.find((b) => b.date === today)?.demand_mcm ?? null,
+      d1: d1?.demand_mcm ?? null,
+    },
+    prices: priceDays
+      .filter((r) => ["TTF", "CEGH", "BGH", "CEEGEX"].includes(r.hub))
+      .map((r) => ({
+        hub: r.hub,
+        from: r.a?.price ?? null,
+        to: r.b?.price ?? null,
+        provisional: r.b ? !r.b.final : false,
+      })),
+    storage: headlineStorage
+      ? { label: storageRs ? "Serbian storage" : "EU storage", changeWeek: headlineStorage.changeWeek }
+      : null,
+    highAlerts: alerts.filter((a) => a.level === "high").length,
+  });
+
   const metadata = {
     today,
     deliveryDay,
     flowDay,
+    headline,
+    sections: NEWSLETTER_SECTIONS.map((s, i) => ({ id: s.id, n: i + 1, title: s.title })),
     summary,
     awaiting,
     waitFor: rbpD1Published ? [] : ["RBP day-ahead auction results for D+1"],
@@ -902,8 +936,13 @@ function Newsletter({ today, token }: { today: string; token: string }) {
 
       <section data-shot="glance" className="rounded-lg border bg-card p-4">
         <div className="text-[12px] font-semibold tracking-[2px] text-[var(--flow)] uppercase">
-          Serbia gas daily
+          §1 · Serbia gas daily
         </div>
+        {headline && (
+          <p data-email-text className="mt-2 text-[16px] font-semibold leading-snug">
+            {headline}
+          </p>
+        )}
         <h1 className="mt-1 text-[22px] font-semibold leading-tight">{longDay(today)}</h1>
         <p className="mt-0.5 text-[13px] text-muted-foreground">
           Flows for gas day {flowDay ? longDay(flowDay) : "—"}
@@ -973,6 +1012,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       <section data-shot="map-flows" className="overflow-hidden rounded-lg border bg-card">
         <div className="px-4 pt-4">
           <h2 className="text-[17px] font-semibold">
+            <SectionNo shot="map-flows" />
             Balkan physical flows · gas day {flowDay ?? "—"}
           </h2>
           <p className="mt-0.5 text-[13px] text-muted-foreground">
