@@ -54,7 +54,7 @@ import { NewsletterArbAnalytics } from "@/components/arbitrage/NewsletterArbAnal
 import { arbDigest, digestSentences } from "@/lib/gas/arb/digest";
 import { arbitrageWatch } from "@/lib/gas/arb/watch";
 import { boardFacts, forecastRow, moveRow, spreadSeries } from "@/lib/gas/arb/board";
-import { NewsBriefView, PriceBoard } from "@/components/arbitrage/NewsletterPriceBoard";
+import { NewsBriefView } from "@/components/arbitrage/NewsletterPriceBoard";
 import type { FlowPointName } from "@/lib/gas/types";
 import {
   checkNewsletterToken,
@@ -1021,6 +1021,34 @@ function Newsletter({ today, token }: { today: string; token: string }) {
         </div>
       </section>
 
+      <Section
+        shot="hu-storage"
+        title="Srbijagas storage balance"
+        subtitle={`Hungary: Srbijagas total stock vs start of series, daily and cumulative withdrawal (ENTSOG allocation at Kiskundorozsma, HU→RS) · Serbia: Banatski Dvor shown full at its ${BANATSKI_DVOR_CAPACITY_MCM} mcm working capacity (no daily data published)`}
+      >
+        {huStorage.error && <Unavailable>{huStorage.error}</Unavailable>}
+        {huStorage.rows.length > 0 && <HuStoragePanel rows={huStorage.rows} height={240} />}
+      </Section>
+
+      <Section
+        shot="bookings"
+        title="Daily bookings tracker"
+        subtitle="RBP day-ahead · Gastrans and Transportgas Srbija · mcm/d"
+      >
+        <DailyBookingsTable
+          bookings={dailyBk}
+          days={bookingDays}
+          today={today}
+          deliveryDay={deliveryDay}
+          unavailable={rbpQ.isError}
+        />
+        {rbpQ.data && !rbpQ.data.allocationPublished && (
+          <p className="mt-2 text-[11px] text-muted-foreground">
+            RBP published no allocation figures for the closed auctions in this window.
+          </p>
+        )}
+      </Section>
+
       <section data-shot="map-flows" className="overflow-hidden rounded-lg border bg-card">
         <div className="px-4 pt-4">
           <h2 className="text-[17px] font-semibold">
@@ -1239,19 +1267,6 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       </Section>
 
       <Section
-        shot="price-outlook"
-        title="Price Moves & Forecasts"
-        subtitle={`Day-ahead €/MWh · moves vs previous day, 7 and 30 days · forecasts = Arbitrage-tab ensemble (random walk, mean reversion, damped trend, fundamentals) with 80% band, skill vs random walk at the last horizon · 2021–23 crisis excluded from training · TTF falls back to the front-month settlement where day-ahead history is missing`}
-      >
-        <PriceBoard
-          moves={board.moves}
-          forecasts={board.forecasts}
-          steps={FORECAST_STEPS}
-          months={board.months}
-        />
-      </Section>
-
-      <Section
         shot="arbitrage-analytics"
         title="HU ↔ BG Arbitrage Analytics"
         subtitle={`CEEGEX − BGH day-ahead spread vs transport break-even via Serbia (Gastrans) · last 90 days and 7-day outlook · €/MWh${digest ? ` · latest ${digest.day}` : ""}`}
@@ -1279,7 +1294,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       <Section
         shot="news-brief"
         title="Market News & AI View"
-        subtitle="Last 72 h of corridor headlines rated by Gemini for price impact on BGH / CEEGEX / CEGH / TTF and supply into Serbia, together with the price moves and forecasts above"
+        subtitle="Last 72 h of corridor headlines rated by Gemini for price impact on BGH / CEEGEX / CEGH / TTF and supply into Serbia, together with the day-ahead price moves and forecasts"
       >
         {newsQ.data ? (
           <NewsBriefView brief={newsQ.data} />
@@ -1309,15 +1324,6 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       </Section>
 
       <Section
-        shot="hu-storage"
-        title="Srbijagas storage balance"
-        subtitle={`Hungary: Srbijagas total stock vs start of series, daily and cumulative withdrawal (ENTSOG allocation at Kiskundorozsma, HU→RS) · Serbia: Banatski Dvor shown full at its ${BANATSKI_DVOR_CAPACITY_MCM} mcm working capacity (no daily data published)`}
-      >
-        {huStorage.error && <Unavailable>{huStorage.error}</Unavailable>}
-        {huStorage.rows.length > 0 && <HuStoragePanel rows={huStorage.rows} height={240} />}
-      </Section>
-
-      <Section
         shot="capacity"
         title="Capacity and bookings"
         subtitle={`Firm technical vs firm booked capacity (ENTSOG), mcm/d, gas day ${flowDay ?? "—"} · RBP auction allocations for ${shortDay(today)} and ${shortDay(deliveryDay)}`}
@@ -1333,22 +1339,10 @@ function Newsletter({ today, token }: { today: string; token: string }) {
           Pipe = last {pipeHistory.length} gas days: filled area = flow, pipe height = firm
           technical capacity (dashed line where technical changed).
         </p>
-        <DailyBookingsTable
-          bookings={dailyBk}
-          days={bookingDays}
-          today={today}
-          deliveryDay={deliveryDay}
-          unavailable={rbpQ.isError}
-        />
         {rbpQ.isError && (
           <div className="mt-2">
             <Unavailable>RBP bookings unavailable.</Unavailable>
           </div>
-        )}
-        {rbpQ.data && !rbpQ.data.allocationPublished && (
-          <p className="mt-2 text-[11px] text-muted-foreground">
-            RBP published no allocation figures for the closed auctions in this window.
-          </p>
         )}
       </Section>
 

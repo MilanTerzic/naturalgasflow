@@ -48,15 +48,15 @@ const WAIT_UNTIL = 18 * 60 + 25; // wait for RBP D+1 auction results until 18:25
 // from the page (src/lib/newsletter/headline.ts) so "§4" means the same block every day.
 const FALLBACK_SECTIONS = [
   { id: "glance", title: "At a glance" },
+  { id: "hu-storage", title: "Srbijagas storage balance" },
+  { id: "bookings", title: "Daily bookings tracker" },
   { id: "map-flows", title: "Balkan physical flows map" },
   { id: "flows", title: "Serbian border points" },
   { id: "prices", title: "Day-ahead hub prices" },
   { id: "arbitrage", title: "Regional arbitrage & transport economics" },
-  { id: "price-outlook", title: "Price moves & forecasts" },
   { id: "arbitrage-analytics", title: "HU ↔ BG arbitrage analytics" },
   { id: "news-brief", title: "Market news & AI view" },
   { id: "balance", title: "Serbian demand, temperature and supply" },
-  { id: "hu-storage", title: "Srbijagas storage balance" },
   { id: "capacity", title: "Capacity and bookings" },
   { id: "storage", title: "Gas storage" },
 ];

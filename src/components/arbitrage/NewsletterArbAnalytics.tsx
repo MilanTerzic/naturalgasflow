@@ -121,15 +121,6 @@ function SpreadChart({ rows, digest }: { rows: SpreadRow[]; digest: ArbDigest })
   );
 }
 
-const pTone = (p: number | null) =>
-  p === null
-    ? ""
-    : p >= 0.7
-      ? "bg-emerald-500/15 font-semibold"
-      : p >= 0.4
-        ? "bg-amber-500/10"
-        : "";
-
 export function NewsletterArbAnalytics({
   digest,
   rows,
@@ -147,18 +138,7 @@ export function NewsletterArbAnalytics({
   const ta = taLabel(d.taScore);
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Tile
-          label={`Spread ${short(d.day)}${d.provisional ? " (prov.)" : ""}`}
-          value={sgn(d.spread)}
-          tone={toneOf(d.spread)}
-          sub={[
-            d.spreadAvg7 !== null ? `7-obs avg ${sgn(d.spreadAvg7)}` : null,
-            d.percentile365 !== null ? `${pct(d.percentile365)} pctile 12M` : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        />
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         <Tile
           label="Net vs break-even"
           value={`${sgn(d.netBgHu)} / ${sgn(d.netHuBg)}`}
@@ -182,43 +162,6 @@ export function NewsletterArbAnalytics({
       </div>
 
       <SpreadChart rows={rows} digest={d} />
-
-      {d.outlook.length > 0 ? (
-        <table className="w-full border-separate border-spacing-0 text-[12px]">
-          <thead className="text-[10px] tracking-wide text-muted-foreground uppercase">
-            <tr className="whitespace-nowrap">
-              <th className="py-1.5 pr-1.5 text-left font-medium">Delivery</th>
-              <th className="px-1.5 py-1.5 text-right font-medium">Spread p50</th>
-              <th className="px-1.5 py-1.5 text-right font-medium">80% band</th>
-              <th className="px-1.5 py-1.5 text-right font-medium">P(BG→HU open)</th>
-              <th className="py-1.5 pl-1.5 text-right font-medium">P(HU→BG open)</th>
-            </tr>
-          </thead>
-          <tbody>
-            {d.outlook.map((o) => (
-              <tr key={o.date}>
-                <td className="border-t py-1 pr-1.5">{short(o.date)}</td>
-                <td className={cn("num border-t px-1.5 py-1 text-right", toneOf(o.spread.p50))}>
-                  {sgn(o.spread.p50)}
-                </td>
-                <td className="num border-t px-1.5 py-1 text-right text-muted-foreground">
-                  {n2(o.spread.lo)} … {n2(o.spread.hi)}
-                </td>
-                <td className={cn("num border-t px-1.5 py-1 text-right", pTone(o.pBgHu))}>
-                  {pct(o.pBgHu)}
-                </td>
-                <td className={cn("num border-t py-1 pl-1.5 text-right", pTone(o.pHuBg))}>
-                  {pct(o.pHuBg)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : (
-        <p className="text-[12px] text-muted-foreground">
-          No spread forecast: the models need at least 10 days of BGH and CEEGEX history.
-        </p>
-      )}
 
       {d.signals.length > 0 && (
         <p className="text-[12px] leading-snug">

@@ -20,10 +20,10 @@ test("section numbers come from the page and stay fixed when a section is missin
     images: [{ id: "glance" }, { id: "prices" }],
     fallbackSections: fallback,
   });
-  assert.match(html, /§4<\/span> Day-ahead hub prices/);
+  assert.match(html, /§6<\/span> Day-ahead hub prices/);
   assert.match(html, /cid:prices/);
-  assert.match(text, /In this issue: §1 At a glance · §4 Day-ahead hub prices/);
-  assert.match(text, /Not rendered today: §2 Balkan physical flows map/);
+  assert.match(text, /In this issue: §1 At a glance · §6 Day-ahead hub prices/);
+  assert.match(text, /Not rendered today: §2 Srbijagas storage balance/);
   assert.match(text, /^WHAT CHANGED: Net into Serbia/m);
 });
 
@@ -44,8 +44,8 @@ test("Outlook-safe markup and escaped text", () => {
 
 test("older pages without metadata sections fall back to the shared list", () => {
   const list = sectionList({}, fallback);
-  assert.equal(list[3].n, 4);
-  assert.equal(list[3].id, "prices");
+  assert.equal(list[5].n, 6);
+  assert.equal(list[5].id, "prices");
   const { html } = buildEmail({
     today: "2026-12-02",
     info: { summary: [] },
