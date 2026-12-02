@@ -2,9 +2,10 @@
 import { createServerFn } from "@tanstack/react-start";
 import {
   ENTSOG_POINT_DIRECTIONS,
-  kwhPerDayToMcmPerDay,
+  mwhPerDayToMcmPerDay,
   type FlowPoint,
 } from "@/lib/gas/config";
+import { energyPerDayToMwh } from "@/lib/gas/units";
 import type { FlowPointOperationalSource, FlowRow } from "@/lib/gas/types";
 
 interface FetchFlowArgs {
@@ -106,6 +107,7 @@ async function fetchPoint(
   to: string,
   indicator: OperationalIndicator,
   savedOnly = false,
+  issues: string[] = [],
 ): Promise<Map<string, DailyPick>> {
   const chunks = isoChunks(from, to, 365);
   const results = await Promise.all(
@@ -114,6 +116,8 @@ async function fetchPoint(
         return await fetchPointChunk(pd, f, t, indicator, savedOnly);
       } catch (err) {
         console.warn(`[ENTSOG] chunk failed ${pd} ${indicator} ${f}→${t}:`, err);
+        // A failed window is a gap, not an empty period: report it.
+        issues.push(`ENTSOG ${indicator} ${pd} ${f}→${t} unavailable; those days are missing.`);
         return [] as EntsogOperationalRow[];
       }
     }),
@@ -122,27 +126,37 @@ async function fetchPoint(
 
   // De-duplication: group by gas day and retain the latest revision.
   const byDate = new Map<string, DailyPick>();
+  const droppedUnits = new Set<string>();
+  let dropped = 0;
   for (const r of rows) {
     if (r.value == null || !r.periodFrom) continue;
     const date = r.periodFrom.slice(0, 10);
-    const unit = (r.unit ?? "kWh/d").toLowerCase();
-    let mcm: number;
-    if (unit.startsWith("kwh")) mcm = kwhPerDayToMcmPerDay(r.value);
-    else if (unit.startsWith("mwh")) mcm = r.value / 10_550;
-    else if (unit.startsWith("gwh")) mcm = r.value / 10.55;
-    else mcm = kwhPerDayToMcmPerDay(r.value);
+    // Explicit units only (kWh/d, MWh/d, GWh/d). Missing or unknown units are dropped and
+    // reported, never assumed to be kWh/d.
+    const mwh = energyPerDayToMwh(r.value, r.unit);
+    if (mwh == null) {
+      dropped += 1;
+      droppedUnits.add(r.unit ?? "(none)");
+      continue;
+    }
+    const mcm = mwhPerDayToMcmPerDay(mwh);
 
     const lastUpdate = r.lastUpdateDateTime ?? "";
     const prev = byDate.get(date);
     if (!prev || lastUpdate >= prev.last_update) {
       byDate.set(date, {
         value_mcm: mcm,
-        unit: r.unit ?? "kWh/d",
+        unit: r.unit as string,
         raw_value: r.value,
         last_update: lastUpdate,
         period_type: r.periodType ?? "day",
       });
     }
+  }
+  if (dropped > 0) {
+    issues.push(
+      `ENTSOG ${indicator} ${pd}: ${dropped} value(s) dropped, unknown unit ${Array.from(droppedUnits).join(", ")}.`,
+    );
   }
   return byDate;
 }
@@ -218,12 +232,15 @@ async function fetchEntsogOperationalSeries({
 }): Promise<{
   data: FlowRow[];
   error: string | null;
+  /** Gaps, dropped values and stale-cache use; shown to the user, never hidden. */
+  warnings: string[];
   fetchedAt: string;
   sourceUpdatedAt: string;
 }> {
   const cacheKey = `${data.from}|${data.to}`;
   const cached = cache.get(cacheKey);
   const now = Date.now();
+  const issues: string[] = [];
 
   try {
     const today = belgradeDateIso();
@@ -233,12 +250,12 @@ async function fetchEntsogOperationalSeries({
       POINT_KEYS.map(async (key) => {
         const pd = ENTSOG_POINT_DIRECTIONS[key];
         const [actual, renomination, nomination] = await Promise.all([
-          fetchPoint(pd, data.from, data.to, primaryIndicator, data.savedOnly),
+          fetchPoint(pd, data.from, data.to, primaryIndicator, data.savedOnly, issues),
           includesToday
-            ? fetchPoint(pd, today, today, "Renomination", data.savedOnly)
+            ? fetchPoint(pd, today, today, "Renomination", data.savedOnly, issues)
             : Promise.resolve(new Map<string, DailyPick>()),
           includesToday
-            ? fetchPoint(pd, today, today, "Nomination", data.savedOnly)
+            ? fetchPoint(pd, today, today, "Nomination", data.savedOnly, issues)
             : Promise.resolve(new Map<string, DailyPick>()),
         ]);
 
@@ -300,6 +317,10 @@ async function fetchEntsogOperationalSeries({
       return {
         data: cached.rows,
         error: null,
+        warnings: [
+          ...issues,
+          `ENTSOG ${primaryIndicator} returned no rows; showing data fetched ${cached.fetchedAt}.`,
+        ],
         fetchedAt: cached.fetchedAt,
         sourceUpdatedAt: cached.sourceUpdatedAt,
       };
@@ -371,7 +392,7 @@ async function fetchEntsogOperationalSeries({
       fetchedAt,
       sourceUpdatedAt,
     });
-    return { data: merged, error: null, fetchedAt, sourceUpdatedAt };
+    return { data: merged, error: null, warnings: issues, fetchedAt, sourceUpdatedAt };
   } catch (err) {
     console.error(`ENTSOG ${primaryIndicator} fetch failed`, err);
     if (cached) {
@@ -381,6 +402,10 @@ async function fetchEntsogOperationalSeries({
       return {
         data: cached.rows,
         error: null,
+        warnings: [
+          ...issues,
+          `ENTSOG ${primaryIndicator} request failed; showing data fetched ${cached.fetchedAt}.`,
+        ],
         fetchedAt: cached.fetchedAt,
         sourceUpdatedAt: cached.sourceUpdatedAt,
       };
@@ -388,6 +413,7 @@ async function fetchEntsogOperationalSeries({
     return {
       data: [],
       error: err instanceof Error ? err.message : "Unknown error",
+      warnings: issues,
       fetchedAt: new Date().toISOString(),
       sourceUpdatedAt: "",
     };

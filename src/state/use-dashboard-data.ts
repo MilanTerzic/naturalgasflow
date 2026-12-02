@@ -1,10 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { buildBalance, dateRangeIso, todayIso } from "@/lib/gas/demand";
-import { dummyFlows, dummyTemperatures, dummyCapacity } from "@/lib/gas/dummy";
+import { dummyFlows, dummyTemperatures } from "@/lib/gas/dummy";
 import { fetchBelgradeTemperaturesWithBrowserFallback } from "@/lib/data/temperatures-browser";
 import { fetchEntsogAllocations, fetchEntsogFlows } from "@/lib/data/entsog.functions";
-import type { BalanceRow, CapacityRow, FlowRow, TempRow } from "@/lib/gas/types";
+import type { BalanceRow, FlowRow, TempRow } from "@/lib/gas/types";
 import { gastransAfterHungaryMcm, isGastransResidualOutlier } from "@/lib/gas/flow-metrics";
 import { useDashboard } from "./dashboard-context";
 
@@ -13,7 +13,6 @@ export interface DashboardData {
   flows: FlowRow[];
   allocations: FlowRow[];
   temps: TempRow[];
-  capacity: CapacityRow[];
   dates: string[];
   today: string;
   warnings: string[];
@@ -105,6 +104,7 @@ export function useDashboardData(): DashboardData {
     } else {
       balanceFlows = allocationQuery.data?.data ?? [];
     }
+    for (const w of allocationQuery.data?.warnings ?? []) warnings.push(w);
   } else {
     temps = dummyTemperatures(dates);
     flows = dummyFlows(dates);
@@ -188,8 +188,6 @@ export function useDashboardData(): DashboardData {
     ],
   );
 
-  const capacity = useMemo(() => dummyCapacity().rows, []);
-
   // Validation: warn on day-over-day total-supply jumps > 50%.
   for (let i = 1; i < balance.length; i++) {
     if (!balance[i - 1].supply_available || !balance[i].supply_available) continue;
@@ -209,7 +207,6 @@ export function useDashboardData(): DashboardData {
     flows,
     allocations: balanceFlows,
     temps,
-    capacity,
     dates,
     today,
     warnings,
