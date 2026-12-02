@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { InfoTip } from "./InfoTip";
 
 export function ChartCard({
   title,
@@ -11,6 +12,7 @@ export function ChartCard({
   status,
   action,
   legend,
+  info,
 }: {
   title: string;
   subtitle?: string;
@@ -21,6 +23,8 @@ export function ChartCard({
   status?: ReactNode;
   action?: ReactNode;
   legend?: ReactNode;
+  /** Longer explanation behind an (i) button next to the title. */
+  info?: ReactNode;
 }) {
   const descriptionText = description ?? subtitle;
 
@@ -35,6 +39,7 @@ export function ChartCard({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-semibold tracking-tight text-foreground">{title}</h3>
+            {info && <InfoTip label={title}>{info}</InfoTip>}
             {status}
           </div>
           {descriptionText && (

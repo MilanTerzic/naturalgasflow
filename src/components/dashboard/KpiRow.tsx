@@ -8,10 +8,13 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { KpiCard } from "./KpiCard";
-import { fmtMcm, fmtTemp } from "@/lib/gas/format";
+import { fmtTemp } from "@/lib/gas/format";
+import { useFlowUnit } from "@/state/use-flow-unit";
 import type { BalanceRow } from "@/lib/gas/types";
 
 export function KpiRow({ balance, selectedDate }: { balance: BalanceRow[]; selectedDate: string }) {
+  const u = useFlowUnit();
+  const fmtDelta = (a: number) => u.fmt(a);
   const idx = (() => {
     let i = balance.findIndex((row) => row.date === selectedDate);
     if (i === -1) i = balance.length - 1;
@@ -44,14 +47,14 @@ export function KpiRow({ balance, selectedDate }: { balance: BalanceRow[]; selec
   const balanceStatus = !supplyAvailable ? "Unavailable" : rawBalance >= 0 ? "Surplus" : "Deficit";
   const storageActionHint =
     cur.storage_imbalance_mcm >= 0
-      ? `Storage action: inject up to ${fmtMcm(cur.storage_imbalance_mcm)} mcm/day`
-      : `Storage action: withdraw up to ${fmtMcm(-cur.storage_imbalance_mcm)} mcm/day`;
+      ? `Storage action: inject up to ${u.fmt(cur.storage_imbalance_mcm)} ${u.rate}`
+      : `Storage action: withdraw up to ${u.fmt(-cur.storage_imbalance_mcm)} ${u.rate}`;
   const residualHint =
     Math.abs(cur.residual_gap_mcm) < 0.005
       ? "No residual gap after storage"
       : cur.residual_gap_mcm > 0
-        ? `Residual surplus ${fmtMcm(cur.residual_gap_mcm)} mcm/day`
-        : `Residual deficit ${fmtMcm(-cur.residual_gap_mcm)} mcm/day`;
+        ? `Residual surplus ${u.fmt(cur.residual_gap_mcm)} ${u.rate}`
+        : `Residual deficit ${u.fmt(-cur.residual_gap_mcm)} ${u.rate}`;
   const balanceHint = supplyAvailable
     ? `${storageActionHint} · ${residualHint}`
     : "Allocation inputs are incomplete; no system balance is calculated.";
@@ -78,22 +81,26 @@ export function KpiRow({ balance, selectedDate }: { balance: BalanceRow[]; selec
       <div className="grid gap-3 lg:grid-cols-[1fr_1fr_1.25fr]">
         <KpiCard
           label="Forecast demand"
-          value={fmtMcm(cur.demand_mcm)}
-          unit="mcm/day"
+          info="Serbian demand from the workbook regression on Belgrade temperature (floored at −6 °C, smoothed 15/70/15 over the previous, current and next day). Past days use observed temperature, future days the forecast."
+          value={u.fmt(cur.demand_mcm)}
+          unit={u.rate}
           hint="Required Serbian demand"
+          formatDelta={fmtDelta}
           delta={delta("demand_mcm")}
           variant="primary"
           icon={<Flame />}
         />
         <KpiCard
           label="Available supply"
-          value={supplyAvailable ? fmtMcm(cur.serbian_available_supply_mcm) : "-"}
-          unit="mcm/day"
+          info="ENTSOG allocations: Kalotina + Kireevo (net of the Horgoš transit to Hungary) + Kiskundorozsma, minus the Bosnia share, plus domestic production. Shown only when every point has published data."
+          value={supplyAvailable ? u.fmt(cur.serbian_available_supply_mcm) : "-"}
+          unit={u.rate}
           hint={
             supplyAvailable
               ? (estimatedHint ?? "Total supply available to Serbia")
               : "Incomplete allocation inputs — supply not calculated"
           }
+          formatDelta={fmtDelta}
           delta={supplyAvailable ? delta("serbian_available_supply_mcm") : null}
           variant="primary"
           icon={<Gauge />}
@@ -101,8 +108,9 @@ export function KpiRow({ balance, selectedDate }: { balance: BalanceRow[]; selec
         />
         <KpiCard
           label="System balance"
-          value={supplyAvailable ? fmtMcm(rawBalance) : "-"}
-          unit="mcm/day"
+          info="Available supply minus forecast demand. A surplus is gas that has to go into storage; a deficit has to come out. Not calculated when supply or temperature is missing."
+          value={supplyAvailable ? u.fmt(rawBalance) : "-"}
+          unit={u.rate}
           hint={
             cur.is_estimated && estimatedHint && supplyAvailable
               ? `${balanceHint} · ${estimatedHint}`
@@ -126,42 +134,46 @@ export function KpiRow({ balance, selectedDate }: { balance: BalanceRow[]; selec
         />
         <KpiCard
           label="Import from Hungary"
-          value={supplyAvailable ? fmtMcm(cur.kiskundorozsma_entry_mcm) : "-"}
-          unit="mcm/day"
+          value={supplyAvailable ? u.fmt(cur.kiskundorozsma_entry_mcm) : "-"}
+          unit={u.rate}
           hint={estimatedHint ?? "Kiskundorozsma entry"}
+          formatDelta={fmtDelta}
           delta={supplyAvailable ? delta("kiskundorozsma_entry_mcm") : null}
           icon={<ArrowDownToLine />}
           estimated={cur.is_estimated}
         />
         <KpiCard
           label="Net import from Bulgaria"
-          value={supplyAvailable ? fmtMcm(cur.imports_from_bulgaria_mcm) : "-"}
-          unit="mcm/day"
+          value={supplyAvailable ? u.fmt(cur.imports_from_bulgaria_mcm) : "-"}
+          unit={u.rate}
           hint={estimatedHint ?? "Kireevo less KKD-2 transit"}
+          formatDelta={fmtDelta}
           delta={supplyAvailable ? delta("imports_from_bulgaria_mcm") : null}
           icon={<ArrowDownToLine />}
           estimated={cur.is_estimated}
         />
         <KpiCard
           label="Kalotina entry"
-          value={supplyAvailable ? fmtMcm(cur.kalotina_entry_mcm) : "-"}
-          unit="mcm/day"
+          value={supplyAvailable ? u.fmt(cur.kalotina_entry_mcm) : "-"}
+          unit={u.rate}
           hint={estimatedHint ?? "Bulgaria to Serbia direct"}
+          formatDelta={fmtDelta}
           delta={supplyAvailable ? delta("kalotina_entry_mcm") : null}
           icon={<ArrowDownToLine />}
           estimated={cur.is_estimated}
         />
         <KpiCard
           label="Domestic production"
-          value={fmtMcm(cur.domestic_production_mcm)}
-          unit="mcm/day"
+          value={u.fmt(cur.domestic_production_mcm)}
+          unit={u.rate}
           hint="Domestic constant"
           icon={<Factory />}
         />
         <KpiCard
           label="Bosnia export"
-          value={supplyAvailable ? fmtMcm(cur.bosnia_consumption_mcm) : "-"}
-          unit="mcm/day"
+          info="Bosnia is supplied through Serbia. Modelled as a fixed share of the Bulgarian import (set in the sidebar), not measured."
+          value={supplyAvailable ? u.fmt(cur.bosnia_consumption_mcm) : "-"}
+          unit={u.rate}
           hint={estimatedHint ?? "Share of Bulgaria import"}
           icon={<ArrowDownToLine />}
           estimated={cur.is_estimated}

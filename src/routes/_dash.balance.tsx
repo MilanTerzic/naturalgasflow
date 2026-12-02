@@ -23,6 +23,7 @@ import type { BalanceRow } from "@/lib/gas/types";
 import { cn } from "@/lib/utils";
 import { useDashboard } from "@/state/dashboard-context";
 import { useDashboardData } from "@/state/use-dashboard-data";
+import { useFlowUnit } from "@/state/use-flow-unit";
 
 export const Route = createFileRoute("/_dash/balance")({
   head: () => ({
@@ -37,6 +38,7 @@ export const Route = createFileRoute("/_dash/balance")({
 function BalancePage() {
   const { balance, today, warnings, isLoading, todayFallback, refreshedAt } = useDashboardData();
   const { mode } = useDashboard();
+  const { rate } = useFlowUnit();
   const [selectedDate, setSelectedDate] = useState(today);
 
   useEffect(() => {
@@ -95,7 +97,8 @@ function BalancePage() {
           <section className="grid gap-4">
             <ChartCard
               title="Serbian gas supply and demand"
-              description="ENTSOG Allocation supply with manual MET Hungary nominations and calculated Other HU entry. Without a nomination, MET defaults to 0 and the entry counts as Others. Future dates show demand forecast only - mcm/day"
+              description={`Supply by route against required demand, ${rate}. Future dates show the demand forecast only.`}
+              info="Stacked areas are ENTSOG allocations by entry point. Hungary entry is split into MET's own nominated volume (entered below) and everyone else; with no nomination saved, MET counts as 0. The Bulgaria area is shown after the Bosnia share is taken off. The line is modelled Serbian demand: solid for past days, dashed for the forecast."
               height={380}
             >
               <CompositionChart
@@ -116,14 +119,15 @@ function BalancePage() {
             <div className="grid gap-4 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
               <ChartCard
                 title="Belgrade temperature and demand driver"
-                description="Observed and forecast daily temperature - °C"
+                description="Observed and forecast daily temperature, °C"
                 height={260}
               >
                 <TemperatureChart data={balance} today={today} />
               </ChartCard>
               <ChartCard
                 title="Daily gas balance"
-                description="Raw supply-demand balance through available ENTSOG Allocation data. Future balance is intentionally blank - mcm/day"
+                description={`Supply minus demand on days with published allocations, ${rate}. Future days stay blank.`}
+                info="Green bars are a surplus that storage has to absorb (injection), red bars a deficit storage has to cover (withdrawal). The tooltip shows how much the storage limits allow and what would be left over. Days with missing supply or temperature have no bar."
                 height={260}
               >
                 <StorageChart data={balance} today={today} />
