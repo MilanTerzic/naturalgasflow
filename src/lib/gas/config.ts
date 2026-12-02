@@ -1,16 +1,7 @@
 // Central configuration ported from the Streamlit dashboard (config.py).
-//
-// Two energy conversions exist and must never be mixed:
-// - 10.55 GWh/mcm: everything derived from ENTSOG energy data (flows, capacity, KPIs).
-// - 10.51 GWh/mcm: the Serbian_natural_gas_balance_v8 workbook. The demand regression was
-//   calibrated on workbook mcm, so its output is converted to dashboard mcm via energy
-//   (WORKBOOK_TO_DASHBOARD_MCM) before it meets any ENTSOG-derived number.
+// All constants and palette values match the v8 Kalotina workbook.
 
 export const CONVERSION_MCM_TO_GWH = 10.55;
-/** Workbook conversion; used only to bring workbook-calibrated demand into energy terms. */
-export const WORKBOOK_MCM_TO_GWH = 10.51;
-/** Workbook mcm -> dashboard mcm at equal energy (10.51 / 10.55). */
-export const WORKBOOK_TO_DASHBOARD_MCM = WORKBOOK_MCM_TO_GWH / CONVERSION_MCM_TO_GWH;
 export const CONVERSION_MCM_TO_MWH = 10_550;
 export const CONVERSION_MCM_TO_KWH = 10_550_000;
 
@@ -19,17 +10,32 @@ export const kwhPerDayToMcmPerDay = (v: number) => v / CONVERSION_MCM_TO_KWH;
 
 // Polynomial: y = 0.0007 x^3 - 0.0188 x^2 - 0.3194 x + 11.987  (highest power first)
 export const POLY_COEFFS = [0.0007, -0.0188, -0.3194, 11.987] as const;
-// Workbook calibration ('Serbian Gas Cons. forecast'!T10:W10): each term of the cubic is
-// scaled by its own multiplier (highest power first, same order as POLY_COEFFS).
-export const POLY_TERM_MULTIPLIERS = [
-  0.7061964738021661, 0.5000000000000363, 1.0711859395524412, 1.1918076456148468,
-] as const;
-/** Workbook temperature floor for the curve, °C ('Serbian Gas Cons. forecast'!S10). */
-export const DEMAND_TEMP_FLOOR_C = -6;
-/** Workbook temperature smoothing: 0.15 × previous day + 0.70 × day + 0.15 × next day. */
-export const DEMAND_TEMP_WEIGHTS = { prev: 0.15, day: 0.7, next: 0.15 } as const;
 // Linear: y = -0.354 x + 11.396
 export const LINEAR_COEFFS = [-0.354, 11.396] as const;
+
+/**
+ * Heating-degree-day demand model (default), fitted on Eurostat monthly Serbian inland
+ * consumption (nrg_cb_gasm IC_CAL_MG, converted to 10.55 GWh/mcm) and Open-Meteo Belgrade
+ * temperature. demand = baseMcm + perHddMcm × max(baseTempC − 2-day mean temp, 0).
+ * Refit with `bun run demand:calibrate` when Eurostat publishes new months.
+ */
+export const DEMAND_HDD_MODEL = {
+  baseTempC: 18,
+  /** Older months count half as much every 24 months. */
+  halfLifeMonths: 24,
+  baseMcm: 4.2052,
+  perHddMcm: 0.6265,
+  calibratedOn: "2019-01 to 2026-09",
+  /** Walk-forward error 2021-01 to 2026-09 (each month predicted from earlier months only). */
+  backtest: { mape: 9.5, heatingMape: 8.5, summerMape: 10.5, previousMape: 11.5, previousHeatingMape: 12.7 },
+} as const;
+
+export type DemandModel = "hdd" | "cubic";
+/** Curve shift each model is meant to run with (the cubic ran with +1 mcm/d). */
+export const DEMAND_MODEL_DEFAULT_SHIFT: Record<DemandModel, number> = { hdd: 0, cubic: 1 };
+
+/** Assumed efficiency for converting gas-fired electricity into gas burn (display only). */
+export const GAS_TO_POWER_EFFICIENCY = 0.5;
 
 export const DOMESTIC_PRODUCTION_MCM = 0.5;
 export const BIH_SHARE = 0.07;

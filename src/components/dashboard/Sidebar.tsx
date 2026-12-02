@@ -13,12 +13,15 @@ import {
 } from "@/components/ui/sheet";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { DEMAND_HDD_MODEL, DEMAND_MODEL_DEFAULT_SHIFT, type DemandModel } from "@/lib/gas/config";
 import { useDashboard } from "@/state/dashboard-context";
 import { cn } from "@/lib/utils";
 
 const ASSUMPTION_DEFAULTS = {
+  demandModel: "hdd" as DemandModel,
   usePolynomial: true,
-  curveShift: 1,
+  curveShift: DEMAND_MODEL_DEFAULT_SHIFT.hdd,
   curveDistortion: 1,
   domesticProduction: 0.5,
   bihShare: 0.07,
@@ -65,6 +68,7 @@ export function MobileControlsSheet({ className }: { className?: string }) {
 function DashboardControls({ compact = false }: { compact?: boolean }) {
   const s = useDashboard();
   const resetAssumptions = () => {
+    s.setDemandModel(ASSUMPTION_DEFAULTS.demandModel);
     s.setUsePolynomial(ASSUMPTION_DEFAULTS.usePolynomial);
     s.setCurveShift(ASSUMPTION_DEFAULTS.curveShift);
     s.setCurveDistortion(ASSUMPTION_DEFAULTS.curveDistortion);
@@ -86,14 +90,37 @@ function DashboardControls({ compact = false }: { compact?: boolean }) {
       <DataViewSection />
 
       <AdvancedSection title="Demand scenario" defaultOpen={false}>
-        <div className="flex min-h-10 items-center justify-between gap-3">
-          <Label className="text-xs">Polynomial model</Label>
-          <Switch
-            aria-label="Toggle polynomial demand model"
-            checked={s.usePolynomial}
-            onCheckedChange={s.setUsePolynomial}
-          />
+        <div className="space-y-1.5">
+          <Label className="text-xs">Demand model</Label>
+          <ToggleGroup
+            type="single"
+            size="sm"
+            variant="outline"
+            value={s.demandModel}
+            onValueChange={(v) => v && s.setDemandModel(v as DemandModel)}
+            className="grid grid-cols-2"
+            aria-label="Demand model"
+          >
+            <ToggleGroupItem value="hdd" className="text-xs">Fitted (HDD)</ToggleGroupItem>
+            <ToggleGroupItem value="cubic" className="text-xs">Previous curve</ToggleGroupItem>
+          </ToggleGroup>
+          <p className="text-[11px] leading-snug text-muted-foreground">
+            {s.demandModel === "hdd"
+              ? `Fitted on Eurostat consumption ${DEMAND_HDD_MODEL.calibratedOn}; monthly error ${DEMAND_HDD_MODEL.backtest.mape}% in a walk-forward test (previous curve ${DEMAND_HDD_MODEL.backtest.previousMape}%).`
+              : "The dashboard's previous cubic on the 2-day mean temperature, with its +1 mcm/day shift."}{" "}
+            Switching sets the curve shift that model is meant to run with.
+          </p>
         </div>
+        {s.demandModel === "cubic" && (
+          <div className="flex min-h-10 items-center justify-between gap-3">
+            <Label className="text-xs">Polynomial (off = linear)</Label>
+            <Switch
+              aria-label="Toggle polynomial demand model"
+              checked={s.usePolynomial}
+              onCheckedChange={s.setUsePolynomial}
+            />
+          </div>
+        )}
         <RangeSlider
           label="Curve shift (mcm/day)"
           value={s.curveShift}

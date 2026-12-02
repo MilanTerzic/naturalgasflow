@@ -1,9 +1,8 @@
 import {
   BIH_SHARE,
   CONVERSION_MCM_TO_GWH,
-  DEMAND_TEMP_FLOOR_C,
-  POLY_TERM_MULTIPLIERS,
-  WORKBOOK_MCM_TO_GWH,
+  DEMAND_HDD_MODEL,
+  type DemandModel,
   DOMESTIC_PRODUCTION_MCM,
   LINEAR_COEFFS,
   POLY_COEFFS,
@@ -22,6 +21,7 @@ import {
 
 export function ModelPanel({
   balance,
+  demandModel,
   usePolynomial,
   curveShift,
   curveDistortion,
@@ -29,6 +29,7 @@ export function ModelPanel({
   bihShare,
 }: {
   balance: BalanceRow[];
+  demandModel: DemandModel;
   usePolynomial: boolean;
   curveShift: number;
   curveDistortion: number;
@@ -43,27 +44,57 @@ export function ModelPanel({
         used only where actual ENTSOG data is not available, and are clearly marked.
       </div>
 
+      {/* Fitted heating-degree-day model */}
+      <div className="rounded-md border bg-card p-3 shadow-sm">
+        <div className="mb-2 flex items-center justify-between">
+          <h3 className="text-sm font-semibold">Fitted heating-degree-day model</h3>
+          <span className={`rounded px-2 py-0.5 text-[10px] font-medium ${demandModel === "hdd" ? "bg-emerald-100 text-emerald-800" : "bg-muted text-muted-foreground"}`}>
+            {demandModel === "hdd" ? "ACTIVE (DEFAULT)" : "inactive"}
+          </span>
+        </div>
+        <p className="font-mono text-xs">
+          y = {DEMAND_HDD_MODEL.baseMcm} + {DEMAND_HDD_MODEL.perHddMcm} · max({DEMAND_HDD_MODEL.baseTempC} − x, 0)
+        </p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          y = Serbian daily demand (mcm/day, excluding Bosnia) · x = Belgrade 2-day average
+          temperature (°C). Fitted on Eurostat monthly Serbian inland consumption
+          ({DEMAND_HDD_MODEL.calibratedOn}, converted at {CONVERSION_MCM_TO_GWH} GWh/mcm), with
+          months older than {DEMAND_HDD_MODEL.halfLifeMonths} months counting half as much.
+          The base covers temperature-independent use: industry, gas-to-power and losses.
+        </p>
+        <Table className="mt-2">
+          <TableHeader>
+            <TableRow>
+              <TableHead className="h-7">Walk-forward test, monthly error</TableHead>
+              <TableHead className="h-7 text-right">Fitted model</TableHead>
+              <TableHead className="h-7 text-right">Previous curve (+1 shift)</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            <TableRow><TableCell>All months</TableCell><TableCell className="text-right tabular-nums">{DEMAND_HDD_MODEL.backtest.mape}%</TableCell><TableCell className="text-right tabular-nums">{DEMAND_HDD_MODEL.backtest.previousMape}%</TableCell></TableRow>
+            <TableRow><TableCell>Heating season (Oct–Mar)</TableCell><TableCell className="text-right tabular-nums">{DEMAND_HDD_MODEL.backtest.heatingMape}%</TableCell><TableCell className="text-right tabular-nums">{DEMAND_HDD_MODEL.backtest.previousHeatingMape}%</TableCell></TableRow>
+          </TableBody>
+        </Table>
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          Each month predicted only from earlier months (2021-01 to 2026-09). Eurostat is monthly,
+          so day-to-day accuracy is not measured. Refit: <code>bun run demand:calibrate</code>.
+        </p>
+      </div>
+
       <div className="grid gap-3 lg:grid-cols-2">
         {/* Polynomial model */}
         <div className="rounded-md border bg-card p-3 shadow-sm">
           <div className="mb-2 flex items-center justify-between">
-            <h3 className="text-sm font-semibold">Polynomial regression (active{usePolynomial ? "" : " — fallback to linear"})</h3>
-            <span className={`rounded px-2 py-0.5 text-[10px] font-medium ${usePolynomial ? "bg-emerald-100 text-emerald-800" : "bg-muted text-muted-foreground"}`}>
-              {usePolynomial ? "DEFAULT" : "inactive"}
+            <h3 className="text-sm font-semibold">Previous curve: polynomial regression</h3>
+            <span className={`rounded px-2 py-0.5 text-[10px] font-medium ${demandModel === "cubic" && usePolynomial ? "bg-emerald-100 text-emerald-800" : "bg-muted text-muted-foreground"}`}>
+              {demandModel === "cubic" && usePolynomial ? "ACTIVE" : "inactive"}
             </span>
           </div>
           <p className="font-mono text-xs">
             y = {POLY_COEFFS[0]}·x³ {POLY_COEFFS[1]}·x² {POLY_COEFFS[2]}·x + {POLY_COEFFS[3]}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            y = Serbian daily demand · x = smoothed temperature (0.15 × previous day + 0.70 × day +
-            0.15 × next day, °C), floored at {DEMAND_TEMP_FLOOR_C} °C. As in the balance workbook,
-            each term is scaled by its calibration multiplier (x³ ×{POLY_TERM_MULTIPLIERS[0].toFixed(3)},
-            x² ×{POLY_TERM_MULTIPLIERS[1].toFixed(3)}, x ×{POLY_TERM_MULTIPLIERS[2].toFixed(3)},
-            constant ×{POLY_TERM_MULTIPLIERS[3].toFixed(3)}). The result is in workbook mcm
-            (1 mcm = {WORKBOOK_MCM_TO_GWH} GWh) and is converted to dashboard mcm
-            (1 mcm = {CONVERSION_MCM_TO_GWH} GWh) at equal energy. The workbook's per-day manual
-            adjustments are not copied; use Curve shift for those.
+            y = Serbian daily demand (mcm/day) · x = Belgrade 2-day average temperature (°C).
           </p>
           <Table className="mt-2">
             <TableHeader>
@@ -84,17 +115,17 @@ export function ModelPanel({
         {/* Linear fallback */}
         <div className="rounded-md border bg-card p-3 shadow-sm">
           <div className="mb-2 flex items-center justify-between">
-            <h3 className="text-sm font-semibold">Linear regression (fallback)</h3>
-            <span className={`rounded px-2 py-0.5 text-[10px] font-medium ${!usePolynomial ? "bg-emerald-100 text-emerald-800" : "bg-muted text-muted-foreground"}`}>
-              {!usePolynomial ? "ACTIVE" : "fallback"}
+            <h3 className="text-sm font-semibold">Previous curve: linear variant</h3>
+            <span className={`rounded px-2 py-0.5 text-[10px] font-medium ${demandModel === "cubic" && !usePolynomial ? "bg-emerald-100 text-emerald-800" : "bg-muted text-muted-foreground"}`}>
+              {demandModel === "cubic" && !usePolynomial ? "ACTIVE" : "inactive"}
             </span>
           </div>
           <p className="font-mono text-xs">
             y = {LINEAR_COEFFS[0]}·x + {LINEAR_COEFFS[1]}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Used only if the polynomial model fails, produces invalid output, or input
-            temperature data is missing/insufficient.
+            Part of the previous curve: used when the polynomial switch is off. With no
+            temperature there is no demand estimate.
           </p>
           <Table className="mt-2">
             <TableHeader>
@@ -157,15 +188,12 @@ export function ModelPanel({
               <TableRow>
                 <TableCell>Energy conversion</TableCell>
                 <TableCell className="text-right tabular-nums">1 mcm = {CONVERSION_MCM_TO_GWH} GWh</TableCell>
-                <TableCell className="text-xs text-muted-foreground">
-                  ENTSOG-derived volumes (GCV ≈ 10.55 kWh/m³). The demand regression is calibrated
-                  at {WORKBOOK_MCM_TO_GWH} GWh/mcm and converted before it is compared with supply.
-                </TableCell>
+                <TableCell className="text-xs text-muted-foreground">GCV ≈ 10.55 kWh/m³.</TableCell>
               </TableRow>
               <TableRow>
                 <TableCell>Curve shift</TableCell>
                 <TableCell className="text-right tabular-nums">{curveShift.toFixed(2)} mcm/day</TableCell>
-                <TableCell className="text-xs text-muted-foreground">Added to the regression result in workbook mcm (like the workbook's per-day adjustments).</TableCell>
+                <TableCell className="text-xs text-muted-foreground">Added to the active model. The fitted model runs with 0, the previous curve with +1.</TableCell>
               </TableRow>
               <TableRow>
                 <TableCell>Curve distortion</TableCell>

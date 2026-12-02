@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { DEMAND_MODEL_DEFAULT_SHIFT, type DemandModel } from "@/lib/gas/config";
 
 export type DataMode = "dummy" | "live";
 export type SaveState = "idle" | "loading" | "saving" | "saved" | "error";
@@ -18,6 +19,9 @@ export interface DashboardSettings {
   rangePastDays: number;
   rangeFutureDays: number;
   setRange: (past: number, future: number) => void;
+  demandModel: DemandModel;
+  /** Switches the model and sets the curve shift that model is meant to run with. */
+  setDemandModel: (m: DemandModel) => void;
   usePolynomial: boolean;
   setUsePolynomial: (v: boolean) => void;
   curveShift: number;
@@ -35,6 +39,7 @@ const Ctx = createContext<DashboardSettings | null>(null);
 const STORAGE_KEY = "gas-dashboard.scenario.v2";
 
 interface PersistedScenario {
+  demandModel: DemandModel;
   usePolynomial: boolean;
   curveShift: number;
   curveDistortion: number;
@@ -45,8 +50,9 @@ interface PersistedScenario {
 }
 
 const DEFAULTS: PersistedScenario = {
+  demandModel: "hdd",
   usePolynomial: true,
-  curveShift: 1,
+  curveShift: DEMAND_MODEL_DEFAULT_SHIFT.hdd,
   curveDistortion: 1,
   domesticProduction: 0.5,
   bihShare: 0.07,
@@ -60,9 +66,13 @@ function readScenario(): PersistedScenario {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULTS;
     const parsed = JSON.parse(raw) as Partial<PersistedScenario>;
+    // Scenarios saved before the model choice existed were tuned for the cubic (+1 shift).
+    // They move to the fitted model with its own shift; the other settings are kept.
+    const legacy = parsed.demandModel !== "hdd" && parsed.demandModel !== "cubic";
     return {
+      demandModel: legacy ? DEFAULTS.demandModel : (parsed.demandModel as DemandModel),
       usePolynomial: parsed.usePolynomial ?? DEFAULTS.usePolynomial,
-      curveShift: Number(parsed.curveShift ?? DEFAULTS.curveShift),
+      curveShift: legacy ? DEFAULTS.curveShift : Number(parsed.curveShift ?? DEFAULTS.curveShift),
       curveDistortion: Number(parsed.curveDistortion ?? DEFAULTS.curveDistortion),
       domesticProduction: Number(parsed.domesticProduction ?? DEFAULTS.domesticProduction),
       bihShare: Number(parsed.bihShare ?? DEFAULTS.bihShare),
@@ -78,6 +88,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [mode, setMode] = useState<DataMode>("live");
   const [rangePastDays, setRangePastDays] = useState(DEFAULTS.rangePastDays);
   const [rangeFutureDays, setRangeFutureDays] = useState(DEFAULTS.rangeFutureDays);
+  const [demandModel, setDemandModelState] = useState<DemandModel>(DEFAULTS.demandModel);
   const [usePolynomial, setUsePolynomial] = useState(DEFAULTS.usePolynomial);
   const [curveShift, setCurveShift] = useState(DEFAULTS.curveShift);
   const [curveDistortion, setCurveDistortion] = useState(DEFAULTS.curveDistortion);
@@ -90,6 +101,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const saved = readScenario();
+    setDemandModelState(saved.demandModel);
     setUsePolynomial(saved.usePolynomial);
     setCurveShift(saved.curveShift);
     setCurveDistortion(saved.curveDistortion);
@@ -117,6 +129,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     persist({
+      demandModel,
       usePolynomial,
       curveShift,
       curveDistortion,
@@ -127,6 +140,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     });
   }, [
     persist,
+    demandModel,
     usePolynomial,
     curveShift,
     curveDistortion,
@@ -135,6 +149,11 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     rangePastDays,
     rangeFutureDays,
   ]);
+
+  const setDemandModel = useCallback((m: DemandModel) => {
+    setDemandModelState(m);
+    setCurveShift(DEMAND_MODEL_DEFAULT_SHIFT[m]);
+  }, []);
 
   useEffect(
     () => () => {
@@ -153,6 +172,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         setRangePastDays(past);
         setRangeFutureDays(future);
       },
+      demandModel,
+      setDemandModel,
       usePolynomial,
       setUsePolynomial,
       curveShift,
@@ -169,6 +190,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       mode,
       rangePastDays,
       rangeFutureDays,
+      demandModel,
+      setDemandModel,
       usePolynomial,
       curveShift,
       curveDistortion,
