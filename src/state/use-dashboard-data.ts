@@ -40,18 +40,26 @@ export interface SourceMeta {
   temperatures: FetchMeta & { provider: string | null };
 }
 
-export function useDashboardData(): DashboardData {
+/** Optional fixed range for views that need a different window from the sidebar setting. */
+export interface DashboardRange {
+  pastDays?: number;
+  futureDays?: number;
+}
+
+export function useDashboardData(range: DashboardRange = {}): DashboardData {
   const s = useDashboard();
+  const pastDays = range.pastDays ?? s.rangePastDays;
+  const futureDays = range.futureDays ?? s.rangeFutureDays;
   const queryClient = useQueryClient();
   const today = todayIso();
 
   const dates = useMemo(() => {
     const start = new Date(`${today}T00:00:00Z`);
-    start.setUTCDate(start.getUTCDate() - s.rangePastDays);
+    start.setUTCDate(start.getUTCDate() - pastDays);
     const end = new Date(`${today}T00:00:00Z`);
-    end.setUTCDate(end.getUTCDate() + s.rangeFutureDays);
+    end.setUTCDate(end.getUTCDate() + futureDays);
     return dateRangeIso(start, end);
-  }, [today, s.rangePastDays, s.rangeFutureDays]);
+  }, [today, pastDays, futureDays]);
 
   const from = dates[0];
   const to = dates[dates.length - 1];
@@ -231,7 +239,7 @@ export function useDashboardData(): DashboardData {
   const sourceMeta: SourceMeta = {
     mode: s.mode,
     from,
-    rangeFutureDays: s.rangeFutureDays,
+    rangeFutureDays: futureDays,
     allocations: entsogMeta(allocationQuery),
     physicalFlows: entsogMeta(flowQuery),
     temperatures: {
