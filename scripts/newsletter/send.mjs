@@ -38,11 +38,12 @@ const RECIPIENTS = (TEST_TO || env("NEWSLETTER_TO"))
   .map((s) => s.trim())
   .filter(Boolean);
 
-// The issue must be out by 18:00 Belgrade and never later. RBP D+1 auction results land
-// ~17:30; the first page build takes several minutes, so the job starts ~17:12.
-const WINDOW_FROM = 17 * 60 + 5; // earliest start
-const SEND_DEADLINE = 18 * 60; // nothing is sent at or after 18:00
-const WAIT_UNTIL = 17 * 60 + 45; // wait for RBP D+1 auction results until 17:45
+// The issue goes out 18:10-18:30 Belgrade, once the RBP D+1 (incl. reverse capacity) results
+// are out; the first page build takes several minutes, so the job starts ~18:00.
+const WINDOW_FROM = 18 * 60; // earliest start
+const SEND_NOT_BEFORE = 18 * 60 + 10; // hold until the reverse-capacity results are out
+const SEND_DEADLINE = 18 * 60 + 30; // nothing is sent at or after 18:30
+const WAIT_UNTIL = 18 * 60 + 25; // wait for RBP D+1 auction results until 18:25
 // Fallback when the page metadata has no section list (older deployments). Numbers come
 // from the page (src/lib/newsletter/headline.ts) so "§4" means the same block every day.
 const FALLBACK_SECTIONS = [
@@ -156,7 +157,7 @@ async function main() {
     info = await render(page, pageUrl);
     // ENTSOG reads on the hosted app are slow on a cold cache; a second load is warm.
     // Only reload when there is still time to finish before the 18:00 cut-off.
-    if (info.missing?.length && (FORCE || TEST_TO || belgradeNow().minutes < 17 * 60 + 40)) {
+    if (info.missing?.length && (FORCE || TEST_TO || belgradeNow().minutes < 18 * 60 + 20)) {
       console.log(`Missing after first load: ${info.missing.join(", ")}; loading once more.`);
       const second = await render(page, pageUrl);
       if ((second.missing?.length ?? 0) <= info.missing.length) info = second;
@@ -164,6 +165,12 @@ async function main() {
     while (info.waitFor?.length && !FORCE && !TEST_TO && belgradeNow().minutes < WAIT_UNTIL) {
       console.log(`Waiting for: ${info.waitFor.join(", ")}`);
       await sleep(5 * 60_000);
+      info = await render(page, pageUrl);
+    }
+    // Hold until 18:10 (reverse capacity results), then reload once so they are in the issue.
+    if (!FORCE && !TEST_TO && belgradeNow().minutes < SEND_NOT_BEFORE) {
+      while (belgradeNow().minutes < SEND_NOT_BEFORE) await sleep(15_000);
+      console.log("18:10 reached; reloading for the latest RBP results.");
       info = await render(page, pageUrl);
     }
     if (info.today !== today || !Array.isArray(info.summary)) {
@@ -216,9 +223,9 @@ async function main() {
         socketTimeout: 90_000,
       })
     : null;
-  // Hard cut-off: a slow page build or a late GitHub schedule must not send after 18:00.
+  // Hard cut-off: a slow page build or a late GitHub schedule must not send after 18:30.
   if (!FORCE && !TEST_TO && belgradeNow().minutes >= SEND_DEADLINE) {
-    console.log("18:00 Belgrade passed before the issue was ready; not sending today.");
+    console.log("18:30 Belgrade passed before the issue was ready; not sending today.");
     return;
   }
   let sent = 0;

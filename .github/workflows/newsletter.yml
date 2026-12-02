@@ -1,13 +1,13 @@
 name: Daily gas newsletter
 
-# Starts ~17:12 Belgrade time so the issue is out by 18:00 (RBP day-ahead auction results
-# arrive ~17:30). Both entries run; the script never sends at or after 18:00
+# Starts ~18:02 Belgrade time; the script holds until 18:10 (RBP day-ahead and reverse
+# capacity results) and sends by 18:30. Both entries run; the script never sends at or after 18:30
 # Belgrade time and skips once today's issue is recorded as sent (CET and CEST).
 # The record is an artifact named gas-newsletter-sent-YYYY-MM-DD.
 on:
   schedule:
-    - cron: "12 15 * * *"
-    - cron: "12 16 * * *"
+    - cron: "2 16 * * *"
+    - cron: "2 17 * * *"
   workflow_dispatch:
     inputs:
       test_to:
@@ -15,7 +15,7 @@ on:
         required: false
         type: string
       force:
-        description: "Send now even outside 17:05-18:00 or if already sent"
+        description: "Send now even outside 18:00-18:30 or if already sent"
         required: false
         type: boolean
         default: false
