@@ -405,3 +405,35 @@ test("empirical band is symmetric around the ensemble p50", () => {
   const res = forecastEnsemble({ dates, y, horizon: 14 }, 60);
   for (const p of res.ensemble) close(p.p50 - p.lo, p.hi - p.p50, 1e-9);
 });
+
+test("Datascope BRM: RON VWAP converted at the trading day's BNR rate, MDL and futures ignored", () => {
+  const label = (name, ...v) => ["", "", "", "", name, ...v];
+  const rows = [
+    label("Data Source", "BalkanGasHub", "BRM", "BRM", "BRM", "CEEGEX"),
+    label("Data Type", "Spot", "Spot", "Futures", "Spot", "Spot"),
+    label("Currency", "EUR", "MDL", "RON", "RON", "EUR"),
+    label("Country", "BG", "MD", "RO", "RO", "HU"),
+    label("Price Unit", "EUR/MWh", "MDL/MWh", "RON/MWh", "RON/MWh", "EUR/MWh"),
+    ["", "PublicationDate", "Period", "Start Date", "End Date",
+      "PriceVWAP", "PriceVWAP", "PriceVWAP", "PriceVWAP", "PriceVWAP"],
+    // Friday trade for Saturday; Saturday has no BNR fixing → Friday's rate is used.
+    ["", "46339", "DA", "46340", "46341", "30", "1800", "160", "152.5", "31"],
+    ["", "46340", "DA", "46341", "46342", "", "", "", "153", ""],
+    // A business day after the newest fixing: no rate yet → left out.
+    ["", "46342", "DA", "46343", "46344", "", "", "", "154", ""],
+  ];
+  const rates = new Map([["2026-11-13", 5.0], ["2026-11-12", 4.9]]);
+  const noFx = parsePriceSheet(rows);
+  assert.equal(noFx.series.BRM, undefined, "no rates → no BRM, never a guessed rate");
+  assert.deepEqual(noFx.ronRange, { from: "2026-11-13", to: "2026-11-16" });
+  assert.ok(noFx.issues.some((i) => /RON/.test(i)));
+  const r = parsePriceSheet(rows, { ronPerEur: rates });
+  assert.deepEqual(r.series.BRM, [
+    { date: "2026-11-14", price: 30.5 },
+    { date: "2026-11-15", price: 30.6 },
+  ]);
+  assert.ok(r.issues.some((i) => /1 BRM trading day/.test(i)));
+  const used = r.columns.filter((c) => c.hub === "BRM");
+  assert.equal(used.length, 1, "MDL and futures columns are not BRM day-ahead");
+  assert.equal(r.series.BGH[0].price, 30);
+});

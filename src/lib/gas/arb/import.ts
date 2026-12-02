@@ -2,10 +2,19 @@
 // hub series. Column roles come from header names; anything unrecognised is ignored and
 // reported. Rows that fail validation are rejected and counted, never repaired. Pure.
 
-import { isDatascope, parseDatascope } from "./datascope";
+import { isDatascope, parseDatascope, type DatascopeOptions } from "./datascope";
 
 export type ImportHub =
-  "BGH" | "CEEGEX" | "TTF" | "CEGH" | "BGH_MA" | "CEEGEX_MA" | "TTF_MA" | "CEGH_MA";
+  | "BGH"
+  | "CEEGEX"
+  | "TTF"
+  | "CEGH"
+  | "BRM"
+  | "BGH_MA"
+  | "CEEGEX_MA"
+  | "TTF_MA"
+  | "CEGH_MA"
+  | "BRM_MA";
 
 export interface ImportColumn {
   index: number;
@@ -21,6 +30,8 @@ export interface ImportResult {
   series: Partial<Record<ImportHub, { date: string; price: number }[]>>;
   rejected: number;
   issues: string[];
+  /** Trading days with RON prices (Datascope BRM); the caller fetches BNR rates for them. */
+  ronRange?: { from: string; to: string };
 }
 
 const HUB_PATTERNS: [ImportHub, RegExp][] = [
@@ -81,9 +92,9 @@ export function classifyHeader(h: string): ImportHub | null {
   return MONTH_AHEAD.test(x) ? (`${hub}_MA` as ImportHub) : hub;
 }
 
-export function parsePriceSheet(rows: string[][]): ImportResult {
+export function parsePriceSheet(rows: string[][], opts: DatascopeOptions = {}): ImportResult {
   // Datascope wide exports (multi-row column descriptions) have their own reader.
-  if (isDatascope(rows)) return parseDatascope(rows);
+  if (isDatascope(rows)) return parseDatascope(rows, opts);
   const issues: string[] = [];
   // Header row: the first of the top 15 rows that names a hub.
   let headerRow = rows.slice(0, 15).findIndex((r) => r.some((c) => classifyHeader(c ?? "")));

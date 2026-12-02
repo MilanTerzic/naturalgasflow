@@ -7,6 +7,7 @@
 import type { ImportColumn, ImportHub, ImportResult } from "./import";
 import { parseDate, parseNumber } from "./import";
 import { addDays, daysBetween } from "./series";
+import { rateFor } from "../../prices/exchanges/brm";
 
 /** BGN is pegged to the euro (currency board): never a market rate. */
 export const BGN_PER_EUR = 1.95583;
@@ -37,7 +38,17 @@ export interface ColumnInfo {
   metric: string;
 }
 
-type Base = "BGH" | "CEEGEX" | "TTF" | "CEGH";
+type Base = "BGH" | "CEEGEX" | "TTF" | "CEGH" | "BRM";
+const BASES: Base[] = ["BGH", "CEEGEX", "TTF", "CEGH", "BRM"];
+
+export interface DatascopeOptions {
+  /**
+   * BNR reference rates, date -> RON per 1 EUR. RON prices (BRM) are converted with the rate
+   * of their trading (publication) day; weekends and holidays use the latest earlier fixing.
+   * Without a rate the day is left out, never converted at a guessed rate.
+   */
+  ronPerEur?: Map<string, number>;
+}
 
 /** Preference per hub: [currency or "*", metric] — earlier wins, later fills gaps. */
 export const PREFERENCE: Record<Base, [string, string][]> = {
@@ -63,6 +74,11 @@ export const PREFERENCE: Record<Base, [string, string][]> = {
     ["EUR", "priceclose"],
     ["EUR", "pricesettlement"],
   ],
+  // BRM day-ahead VWAP, published in RON/MWh.
+  BRM: [
+    ["EUR", "pricevwap"],
+    ["RON", "pricevwap"],
+  ],
 };
 
 const lc = (s: string | undefined) => (s ?? "").trim().toLowerCase();
@@ -80,6 +96,9 @@ export function hubOf(c: ColumnInfo): Base | null {
   const area = lc(c.area);
   const country = lc(c.country);
   if (lc(c.unit).includes("therm") || type === "intraday" || type === "balancing") return null;
+  // BRM: Romanian spot only (Datascope also files a Moldovan MDL series under BRM).
+  if (src === "brm" || country === "ro")
+    return country === "ro" && type === "spot" ? "BRM" : null;
   if (src.includes("balkangashub") || (country === "bg" && type === "spot")) return "BGH";
   if (src.includes("ceegex") || area === "mgp" || (country === "hu" && type === "spot"))
     return "CEEGEX";
@@ -88,7 +107,7 @@ export function hubOf(c: ColumnInfo): Base | null {
   return null;
 }
 
-export function parseDatascope(rows: string[][]): ImportResult {
+export function parseDatascope(rows: string[][], opts: DatascopeOptions = {}): ImportResult {
   const issues: string[] = [];
   const mr = rows.findIndex((r) => r.some((c) => lc(c) === "publicationdate"));
   const metricRow = rows[mr].map((c) => (c ?? "").trim());
@@ -125,12 +144,18 @@ export function parseDatascope(rows: string[][]): ImportResult {
   }
 
   // Candidate columns per hub, in preference order.
-  const cands: Record<Base, ColumnInfo[]> = { BGH: [], CEEGEX: [], TTF: [], CEGH: [] };
+  const cands = Object.fromEntries(BASES.map((h) => [h, []])) as unknown as Record<
+    Base,
+    ColumnInfo[]
+  >;
   for (const c of info) {
     const hub = hubOf(c);
     if (hub) cands[hub].push(c);
   }
-  const ordered: Record<Base, ColumnInfo[]> = { BGH: [], CEEGEX: [], TTF: [], CEGH: [] };
+  const ordered = Object.fromEntries(BASES.map((h) => [h, []])) as unknown as Record<
+    Base,
+    ColumnInfo[]
+  >;
   for (const hub of Object.keys(cands) as Base[])
     for (const [cur, metric] of PREFERENCE[hub])
       for (const c of cands[hub])
@@ -153,12 +178,24 @@ export function parseDatascope(rows: string[][]): ImportResult {
   });
 
   // Value per hub for one row: first non-empty column in preference order, in EUR/MWh.
-  const valueOf = (r: string[], hub: Base): number | null => {
+  const ronDays = new Set<string>();
+  const ronMissing = new Set<string>();
+  const valueOf = (r: string[], hub: Base, pub: string): number | null => {
     for (const c of ordered[hub]) {
       const p = parseNumber(r[c.index] ?? "");
       if (p === null) continue;
-      const eur =
-        c.currency.toUpperCase() === "BGN" || lc(c.unit).startsWith("bgn") ? p / BGN_PER_EUR : p;
+      const cur = c.currency.toUpperCase();
+      let eur = p;
+      if (cur === "BGN" || lc(c.unit).startsWith("bgn")) eur = p / BGN_PER_EUR;
+      else if (cur === "RON" || lc(c.unit).startsWith("ron")) {
+        ronDays.add(pub);
+        const fx = opts.ronPerEur ? rateFor(opts.ronPerEur, pub) : null;
+        if (!fx) {
+          ronMissing.add(pub);
+          continue;
+        }
+        eur = p / fx.rate;
+      }
       if (eur > 0 && eur < 1000) return Math.round(eur * 10_000) / 10_000;
     }
     return null;
@@ -166,18 +203,14 @@ export function parseDatascope(rows: string[][]): ImportResult {
 
   // Daily and front-month values, keeping the latest publication per delivery.
   type Pick = { pub: string; price: number; single: boolean };
-  const daily: Record<Base, Map<string, Pick>> = {
-    BGH: new Map(),
-    CEEGEX: new Map(),
-    TTF: new Map(),
-    CEGH: new Map(),
-  };
-  const month: Record<Base, Map<string, number>> = {
-    BGH: new Map(),
-    CEEGEX: new Map(),
-    TTF: new Map(),
-    CEGH: new Map(),
-  };
+  const daily = Object.fromEntries(BASES.map((h) => [h, new Map()])) as Record<
+    Base,
+    Map<string, Pick>
+  >;
+  const month = Object.fromEntries(BASES.map((h) => [h, new Map()])) as Record<
+    Base,
+    Map<string, number>
+  >;
   let rejected = 0;
   let otherSpans = 0;
   for (const r of rows.slice(mr + 1)) {
@@ -199,7 +232,7 @@ export function parseDatascope(rows: string[][]): ImportResult {
     // Within-day and balance-of-month are not day-ahead prices.
     if (period === "WD" || period === "BM") continue;
     for (const hub of Object.keys(ordered) as Base[]) {
-      const v = valueOf(r, hub);
+      const v = valueOf(r, hub, pub);
       if (v === null) continue;
       if (days <= 4 && !isMonth) {
         // A single day (DA), or a weekend/holiday block applied to each of its days.
@@ -231,7 +264,15 @@ export function parseDatascope(rows: string[][]): ImportResult {
         .map(([date, price]) => ({ date, price }));
   }
   for (const hub of Object.keys(ordered) as Base[])
-    if (!ordered[hub].length) issues.push(`No ${hub} column recognised.`);
+    if (!ordered[hub].length && hub !== "BRM") issues.push(`No ${hub} column recognised.`);
+  if (ronDays.size && !ronMissing.size)
+    issues.push("BRM prices converted from RON at the BNR EUR rate of each trading day.");
+  if (ronMissing.size)
+    issues.push(
+      opts.ronPerEur
+        ? `${ronMissing.size} BRM trading day(s) without a BNR EUR rate left out.`
+        : "BRM prices are in RON; BNR EUR rates are needed to convert them.",
+    );
   if (ordered.BGH.some((c) => c.currency.toUpperCase() === "BGN"))
     issues.push(`BGN columns converted at the fixed ${BGN_PER_EUR} BGN/EUR peg (fallback only).`);
   if (otherSpans)
@@ -240,7 +281,11 @@ export function parseDatascope(rows: string[][]): ImportResult {
     );
   if (rejected)
     issues.push(`${rejected} row(s) without a readable publication/start date skipped.`);
+  const ronDates = [...ronDays].sort();
   return {
+    ronRange: ronDates.length
+      ? { from: ronDates[0], to: ronDates[ronDates.length - 1] }
+      : undefined,
     dateColumn: startCol >= 0 ? startCol : pubCol,
     headerRow: mr,
     columns,
