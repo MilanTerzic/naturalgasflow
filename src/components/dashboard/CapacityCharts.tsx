@@ -19,7 +19,9 @@ import {
   mwhDayToMcmDay,
   type CapacityRouteSummary,
 } from "@/lib/gas/capacity-utils";
-import { fmtMcm, fmtPct, fmtShortDateYear } from "@/lib/gas/format";
+import { fmtPct, fmtShortDateYear } from "@/lib/gas/format";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { useFlowUnit } from "@/state/use-flow-unit";
 import type { CapacityRow, FlowRow } from "@/lib/gas/types";
 import { ChartCard } from "./ChartCard";
 
@@ -43,8 +45,10 @@ const CALENDAR_PHYSICAL_POINT_ORDER: FlowPoint[] = [
   "kiskundorozsma_2",
 ];
 
-function fmtMaybeMcm(v: number | null | undefined) {
-  return v == null ? "N/A" : fmtMcm(v);
+/** Flow formatter in the dashboard unit; missing values read "N/A". */
+function useFlowFmt() {
+  const u = useFlowUnit();
+  return { u, fmtMaybeMcm: (v: number | null | undefined) => (v == null ? "N/A" : u.fmt(v)) };
 }
 
 function fmtMaybePct(v: number | null | undefined) {
@@ -213,6 +217,8 @@ export function CapacityCharts({
     return months.filter((m) => m.key <= currentMonth);
   }, [heatmapFromISO, heatmapToISO]);
 
+  const { u, fmtMaybeMcm } = useFlowFmt();
+  const isMobile = useIsMobile();
   const todayISO = new Date().toISOString().slice(0, 10);
   const bookedPct =
     aggregate.technical_mcm != null && aggregate.technical_mcm > 0 && aggregate.booked_mcm != null
@@ -229,7 +235,7 @@ export function CapacityCharts({
         <SummaryKpi
           label="Technical capacity"
           value={fmtMaybeMcm(aggregate.technical_mcm)}
-          unit="mcm/d"
+          unit={u.rate}
           tone="muted"
           hint={`${aggregate.hint} Capacity reference: ${
             capacityReferenceDate ? fmtShortDateYear(capacityReferenceDate) : "N/A"
@@ -238,7 +244,7 @@ export function CapacityCharts({
         <SummaryKpi
           label="Booked"
           value={fmtMaybeMcm(aggregate.booked_mcm)}
-          unit="mcm/d"
+          unit={u.rate}
           tone="accent"
           hint={
             bookedPct == null
@@ -249,7 +255,7 @@ export function CapacityCharts({
         <SummaryKpi
           label="Used (physical flow)"
           value={fmtMaybeMcm(aggregate.used_mcm)}
-          unit="mcm/d"
+          unit={u.rate}
           tone="primary"
           hint={
             usedPct == null
@@ -263,16 +269,16 @@ export function CapacityCharts({
 
       <ChartCard
         title="Capacity vs flow — by route"
-        subtitle="Technical · aggregate firm booked · physically used, mcm/d"
+        subtitle={`Technical · aggregate firm booked · physically used, ${u.rate}`}
       >
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart
             data={routes.map((r) => ({
               ...r,
               label: r.label,
-              available: r.technical_mcm,
-              booked: r.booked_mcm,
-              used: r.used_mcm,
+              available: u.conv(r.technical_mcm),
+              booked: u.conv(r.booked_mcm),
+              used: u.conv(r.used_mcm),
             }))}
             layout="vertical"
             margin={{ top: 8, right: 24, left: 4, bottom: 8 }}
@@ -283,12 +289,12 @@ export function CapacityCharts({
               type="number"
               tick={{ fontSize: 10 }}
               stroke={PALETTE.axis}
-              tickFormatter={(v) => fmtMcm(v)}
+              tickFormatter={(v: number) => u.axis(v)}
             />
             <YAxis
               type="category"
               dataKey="label"
-              width={260}
+              width={isMobile ? 120 : 260}
               tick={{ fontSize: 11 }}
               stroke={PALETTE.axis}
             />
@@ -377,21 +383,22 @@ function CapacityRouteTooltip({
   active?: boolean;
   payload?: Array<{ payload?: CapacityRouteSummary }>;
 }) {
+  const { u, fmtMaybeMcm } = useFlowFmt();
   const route = active ? payload?.[0]?.payload : undefined;
   if (!route) return null;
   return (
-    <div className="max-w-sm rounded-md border bg-white p-3 text-xs shadow">
+    <div className="max-w-sm rounded-md border bg-popover p-3 text-popover-foreground text-xs shadow">
       <div className="font-semibold">{route.label}</div>
       <div className="mt-1 text-muted-foreground">
         {route.route.borderPoint} · {route.route.direction}
       </div>
       <div className="mt-2 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1">
         <span>Technical capacity</span>
-        <span className="tabular-nums">{fmtMaybeMcm(route.technical_mcm)} mcm/d</span>
+        <span className="tabular-nums">{fmtMaybeMcm(route.technical_mcm)} {u.rate}</span>
         <span>Aggregate booked capacity</span>
-        <span className="tabular-nums">{fmtMaybeMcm(route.booked_mcm)} mcm/d</span>
+        <span className="tabular-nums">{fmtMaybeMcm(route.booked_mcm)} {u.rate}</span>
         <span>Physical flow</span>
-        <span className="tabular-nums">{fmtMaybeMcm(route.used_mcm)} mcm/d</span>
+        <span className="tabular-nums">{fmtMaybeMcm(route.used_mcm)} {u.rate}</span>
         <span>Capacity source</span>
         <span>{sourceLabel(route)}</span>
         <span>Capacity reference date</span>
@@ -432,11 +439,19 @@ function sourceLabel(route: CapacityRouteSummary) {
 }
 
 function CalendarCapacityStackCard({ route }: { route: CalendarRouteSeries }) {
+  const u = useFlowUnit();
   const tickInterval = Math.max(0, Math.floor(route.data.length / 9));
+  const data = route.data.map((d) => ({
+    ...d,
+    technical_mcm: u.conv(d.technical_mcm),
+    booked_mcm: u.conv(d.booked_mcm),
+    available_mcm: u.conv(d.available_mcm),
+    flow_mcm: u.conv(d.flow_mcm),
+  }));
   return (
-    <ChartCard title={route.label} subtitle="mcm/d" height={300}>
+    <ChartCard title={route.label} subtitle={u.rate} height={300}>
       <ResponsiveContainer width="100%" height="100%">
-        <ComposedChart data={route.data} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
+        <ComposedChart data={data} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
           <CartesianGrid stroke={PALETTE.grid} vertical={false} />
           <XAxis
             dataKey="date"
@@ -448,8 +463,8 @@ function CalendarCapacityStackCard({ route }: { route: CalendarRouteSeries }) {
           <YAxis
             tick={{ fontSize: 10 }}
             stroke={PALETTE.axis}
-            width={42}
-            tickFormatter={(v) => fmtMcm(Number(v))}
+            width={48}
+            tickFormatter={(v) => u.axis(Number(v))}
           />
           <Tooltip
             labelFormatter={(v) => String(v)}
@@ -462,7 +477,7 @@ function CalendarCapacityStackCard({ route }: { route: CalendarRouteSeries }) {
                     : n === "technical_mcm"
                       ? "Technical"
                       : "Physical flow";
-              return [typeof v === "number" ? `${fmtMcm(v)} mcm/d` : "N/A", label];
+              return [typeof v === "number" ? `${u.fmtConverted(v)} ${u.rate}` : "N/A", label];
             }}
             contentStyle={{ fontSize: 12 }}
           />
@@ -546,6 +561,7 @@ function RouteHeatRow({
   months: { key: string; label: string }[];
   todayISO: string;
 }) {
+  const { u, fmtMaybeMcm } = useFlowFmt();
   const byMonth = new Map<string, { sum: number; n: number; usedSum: number }>();
   for (const p of route.perDate) {
     if (p.util_pct == null || p.used_mcm == null || p.used_mcm <= 0) continue;
@@ -581,7 +597,7 @@ function RouteHeatRow({
             }}
             title={
               hasData
-                ? `${route.label} · ${m.label}: ${fmtMaybePct(pct)} avg (${fmtMaybeMcm(avgUsed)} mcm/d avg, ${slot.n} days)`
+                ? `${route.label} · ${m.label}: ${fmtMaybePct(pct)} avg (${fmtMaybeMcm(avgUsed)} ${u.rate} avg, ${slot.n} days)`
                 : `${route.label} · ${m.label}: no flow data`
             }
           />

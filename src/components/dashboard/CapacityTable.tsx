@@ -1,5 +1,6 @@
 import { buildCapacityRouteSummaries } from "@/lib/gas/capacity-utils";
-import { fmtMcm, fmtPct, fmtShortDateYear } from "@/lib/gas/format";
+import { fmtPct, fmtShortDateYear } from "@/lib/gas/format";
+import { useFlowUnit } from "@/state/use-flow-unit";
 import type { CapacityRow, FlowRow } from "@/lib/gas/types";
 import {
   Table,
@@ -9,10 +10,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-
-function fmtMaybeMcm(value: number | null | undefined) {
-  return value == null ? "N/A" : fmtMcm(value);
-}
 
 function fmtMaybePct(value: number | null | undefined) {
   return value == null ? "N/A" : fmtPct(value);
@@ -28,6 +25,8 @@ function sourceLabel(row: ReturnType<typeof buildCapacityRouteSummaries>[number]
 }
 
 export function CapacityTable({ capacity, flows }: { capacity: CapacityRow[]; flows?: FlowRow[] }) {
+  const u = useFlowUnit();
+  const fmtMaybeMcm = (value: number | null | undefined) => (value == null ? "N/A" : u.fmt(value));
   // Counterparty-proxy routes repeat the paired operator side; show each border once.
   const rows = buildCapacityRouteSummaries(capacity, flows ?? []).filter((r) => !r.is_proxy);
 
@@ -48,9 +47,9 @@ export function CapacityTable({ capacity, flows }: { capacity: CapacityRow[]; fl
             <TableHead>#</TableHead>
             <TableHead>Route</TableHead>
             <TableHead>Dir.</TableHead>
-            <TableHead className="text-right">Technical (mcm/d)</TableHead>
-            <TableHead className="text-right">Booked (mcm/d)</TableHead>
-            <TableHead className="text-right">Used (mcm/d)</TableHead>
+            <TableHead className="text-right">Technical ({u.rate})</TableHead>
+            <TableHead className="text-right">Booked ({u.rate})</TableHead>
+            <TableHead className="text-right">Used ({u.rate})</TableHead>
             <TableHead className="text-right">Booked %</TableHead>
             <TableHead className="text-right">Used %</TableHead>
             <TableHead>Source</TableHead>

@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { Fuel, LogOut } from "lucide-react";
 import { FlowTape } from "@/components/dashboard/FlowTape";
+import { FlowUnitToggle } from "@/components/dashboard/FlowUnitToggle";
 import { DataHealthPill } from "@/components/health/DataHealthPill";
 import { Sidebar } from "@/components/dashboard/Sidebar";
 import { ThemeToggle } from "@/components/dashboard/ThemeToggle";
@@ -66,10 +67,10 @@ function DashLayout() {
                 </p>
               </div>
             </div>
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 sm:flex-nowrap">
               <nav
                 aria-label="Dashboard sections"
-                className="-mx-1 flex min-w-0 flex-1 items-center gap-1 overflow-x-auto px-1 pb-1"
+                className="order-last -mx-1 flex min-w-0 basis-full items-center gap-1 overflow-x-auto px-1 pb-1 sm:order-none sm:flex-1 sm:basis-auto"
               >
                 {TABS.map((t) => (
                   <Link
@@ -89,14 +90,16 @@ function DashLayout() {
                 ))}
               </nav>
               <DataHealthPill />
+              <FlowUnitToggle />
               <ThemeToggle />
               <button
                 type="button"
                 onClick={logout}
+                aria-label="Sign out"
                 className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border bg-background px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
               >
                 <LogOut className="h-3.5 w-3.5" />
-                Sign out
+                <span className="hidden sm:inline">Sign out</span>
               </button>
             </div>
           </div>

@@ -10,7 +10,8 @@ import {
   YAxis,
 } from "recharts";
 import { PALETTE } from "@/lib/gas/config";
-import { fmtMcm, fmtShortDate } from "@/lib/gas/format";
+import { fmtShortDate } from "@/lib/gas/format";
+import { useFlowUnit, type FlowUnitApi } from "@/state/use-flow-unit";
 import type { BalanceRow } from "@/lib/gas/types";
 
 type ChartRow = BalanceRow & { system_balance_display: number | null };
@@ -21,11 +22,12 @@ interface TooltipPayload {
 }
 
 export function StorageChart({ data, today }: { data: BalanceRow[]; today: string }) {
+  const u = useFlowUnit();
   const todayTs = Date.parse(`${today}T00:00:00Z`);
   const chartData: ChartRow[] = data.map((row) => ({
     ...row,
     system_balance_display: (row.balance_available ?? row.supply_available)
-      ? row.storage_imbalance_raw_mcm
+      ? u.conv(row.storage_imbalance_raw_mcm)
       : null,
   }));
 
@@ -46,9 +48,10 @@ export function StorageChart({ data, today }: { data: BalanceRow[]; today: strin
         <YAxis
           tick={{ fontSize: 11 }}
           stroke={PALETTE.axis}
-          width={42}
+          width={48}
+          tickFormatter={(v: number) => u.axis(v)}
           label={{
-            value: "mcm/day",
+            value: u.rate,
             angle: -90,
             position: "insideLeft",
             offset: 8,
@@ -63,7 +66,7 @@ export function StorageChart({ data, today }: { data: BalanceRow[]; today: strin
           strokeDasharray="3 3"
           label={{ value: "Today", position: "top", fill: PALETTE.today, fontSize: 11 }}
         />
-        <Tooltip content={<StorageTooltip />} />
+        <Tooltip content={<StorageTooltip u={u} />} />
         <Bar
           dataKey="system_balance_display"
           name="System balance"
@@ -84,10 +87,12 @@ export function StorageChart({ data, today }: { data: BalanceRow[]; today: strin
 }
 
 function StorageTooltip({
+  u,
   active,
   label,
   payload,
 }: {
+  u: FlowUnitApi;
   active?: boolean;
   label?: unknown;
   payload?: TooltipPayload[];
@@ -97,9 +102,9 @@ function StorageTooltip({
   const row = payload[0]?.payload;
   const value = typeof payload[0]?.value === "number" ? payload[0].value : undefined;
   const date = fmtShortDate(new Date(label).toISOString().slice(0, 10));
-  if (!row?.supply_available || value == null) {
+  if (!row || !(row.balance_available ?? row.supply_available) || value == null) {
     return (
-      <div className="min-w-60 rounded-lg border bg-white p-3 text-xs shadow-lg">
+      <div className="min-w-60 rounded-lg border bg-popover p-3 text-popover-foreground text-xs shadow-lg">
         <div className="font-semibold text-foreground">{date}</div>
         <p className="mt-2 text-muted-foreground">
           Supply or temperature inputs are unavailable, so no system balance is calculated.
@@ -111,17 +116,17 @@ function StorageTooltip({
   const positive = value >= 0;
   const action =
     row.storage_imbalance_mcm >= 0
-      ? `Inject up to ${fmtMcm(row.storage_imbalance_mcm)} mcm/day`
-      : `Withdraw up to ${fmtMcm(-row.storage_imbalance_mcm)} mcm/day`;
+      ? `Inject up to ${u.fmt(row.storage_imbalance_mcm)} ${u.rate}`
+      : `Withdraw up to ${u.fmt(-row.storage_imbalance_mcm)} ${u.rate}`;
   const residual =
     Math.abs(row.residual_gap_mcm) < 0.005
       ? "No residual gap"
       : row.residual_gap_mcm > 0
-        ? `Residual surplus ${fmtMcm(row.residual_gap_mcm)} mcm/day`
-        : `Residual deficit ${fmtMcm(-row.residual_gap_mcm)} mcm/day`;
+        ? `Residual surplus ${u.fmt(row.residual_gap_mcm)} ${u.rate}`
+        : `Residual deficit ${u.fmt(-row.residual_gap_mcm)} ${u.rate}`;
 
   return (
-    <div className="min-w-64 rounded-lg border bg-white p-3 text-xs shadow-lg">
+    <div className="min-w-64 rounded-lg border bg-popover p-3 text-popover-foreground text-xs shadow-lg">
       <div className="flex items-center justify-between gap-3 border-b pb-2">
         <div className="font-semibold text-foreground">{date}</div>
         {row.is_estimated && (
@@ -139,7 +144,7 @@ function StorageTooltip({
               : "font-semibold tabular-nums text-rose-700"
           }
         >
-          {fmtMcm(Math.abs(value))} mcm/day
+          {u.fmtConverted(Math.abs(value))} {u.rate}
         </span>
       </div>
       <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
