@@ -121,7 +121,7 @@ export function KpiRow({ balance, selectedDate }: { balance: BalanceRow[]; selec
         <KpiCard
           label="Belgrade temperature"
           value={fmtTemp(cur.temperature_c)}
-          hint={`2-day average ${fmtTemp(cur.avg_temperature_c)}`}
+          hint={`Smoothed (model input) ${fmtTemp(cur.avg_temperature_c)}`}
           icon={<Thermometer />}
         />
         <KpiCard

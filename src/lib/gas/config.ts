@@ -1,7 +1,16 @@
 // Central configuration ported from the Streamlit dashboard (config.py).
-// All constants and palette values match the v8 Kalotina workbook.
+//
+// Two energy conversions exist and must never be mixed:
+// - 10.55 GWh/mcm: everything derived from ENTSOG energy data (flows, capacity, KPIs).
+// - 10.51 GWh/mcm: the Serbian_natural_gas_balance_v8 workbook. The demand regression was
+//   calibrated on workbook mcm, so its output is converted to dashboard mcm via energy
+//   (WORKBOOK_TO_DASHBOARD_MCM) before it meets any ENTSOG-derived number.
 
 export const CONVERSION_MCM_TO_GWH = 10.55;
+/** Workbook conversion; used only to bring workbook-calibrated demand into energy terms. */
+export const WORKBOOK_MCM_TO_GWH = 10.51;
+/** Workbook mcm -> dashboard mcm at equal energy (10.51 / 10.55). */
+export const WORKBOOK_TO_DASHBOARD_MCM = WORKBOOK_MCM_TO_GWH / CONVERSION_MCM_TO_GWH;
 export const CONVERSION_MCM_TO_MWH = 10_550;
 export const CONVERSION_MCM_TO_KWH = 10_550_000;
 
@@ -10,6 +19,15 @@ export const kwhPerDayToMcmPerDay = (v: number) => v / CONVERSION_MCM_TO_KWH;
 
 // Polynomial: y = 0.0007 x^3 - 0.0188 x^2 - 0.3194 x + 11.987  (highest power first)
 export const POLY_COEFFS = [0.0007, -0.0188, -0.3194, 11.987] as const;
+// Workbook calibration ('Serbian Gas Cons. forecast'!T10:W10): each term of the cubic is
+// scaled by its own multiplier (highest power first, same order as POLY_COEFFS).
+export const POLY_TERM_MULTIPLIERS = [
+  0.7061964738021661, 0.5000000000000363, 1.0711859395524412, 1.1918076456148468,
+] as const;
+/** Workbook temperature floor for the curve, °C ('Serbian Gas Cons. forecast'!S10). */
+export const DEMAND_TEMP_FLOOR_C = -6;
+/** Workbook temperature smoothing: 0.15 × previous day + 0.70 × day + 0.15 × next day. */
+export const DEMAND_TEMP_WEIGHTS = { prev: 0.15, day: 0.7, next: 0.15 } as const;
 // Linear: y = -0.354 x + 11.396
 export const LINEAR_COEFFS = [-0.354, 11.396] as const;
 

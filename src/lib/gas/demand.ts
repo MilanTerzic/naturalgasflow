@@ -9,6 +9,10 @@ import {
   MAX_STORAGE_INJECTION,
   MAX_STORAGE_WITHDRAWAL,
   POLY_COEFFS,
+  POLY_TERM_MULTIPLIERS,
+  DEMAND_TEMP_FLOOR_C,
+  DEMAND_TEMP_WEIGHTS,
+  WORKBOOK_TO_DASHBOARD_MCM,
 } from "./config";
 import type {
   BalanceRow,
@@ -40,8 +44,46 @@ export function forecastDemand(
     !opts.curveDistortion || opts.curveDistortion === 0
       ? CURVE_DISTORTION_DEFAULT
       : opts.curveDistortion;
-  const coeffs = usePoly ? POLY_COEFFS : LINEAR_COEFFS;
-  return polyval(coeffs, avgTempC) * distortion + shift;
+  // Regression output is in workbook mcm (10.51 GWh/mcm); shift and distortion are applied
+  // there, as in the workbook, and the result is converted to dashboard mcm (10.55).
+  const workbookMcm = (usePoly ? workbookCubic(avgTempC) : polyval(LINEAR_COEFFS, avgTempC)) *
+    distortion + shift;
+  return workbookMcm * WORKBOOK_TO_DASHBOARD_MCM;
+}
+
+/**
+ * The workbook's calibrated cubic ('Serbian Gas Cons. forecast'!J, without the per-row
+ * manual adjustment, which the curve-shift control replaces). Workbook mcm/d.
+ */
+export function workbookCubic(smoothedTempC: number): number {
+  const x = Math.max(smoothedTempC, DEMAND_TEMP_FLOOR_C);
+  const scaled = POLY_COEFFS.map((c, i) => c * POLY_TERM_MULTIPLIERS[i]);
+  return polyval(scaled, x);
+}
+
+/**
+ * Workbook temperature smoothing (0.15 / 0.70 / 0.15 over the previous, current and next
+ * day). The day itself is required; at the edge of the data a missing neighbour's weight is
+ * spread over the days that exist, so no temperature is invented.
+ */
+export function smoothTemperatures(series: (number | null)[]): (number | null)[] {
+  const w = DEMAND_TEMP_WEIGHTS;
+  return series.map((day, i) => {
+    if (day == null) return null;
+    const prev = i > 0 ? series[i - 1] : null;
+    const next = i < series.length - 1 ? series[i + 1] : null;
+    let sum = w.day * day;
+    let weight = w.day;
+    if (prev != null) {
+      sum += w.prev * prev;
+      weight += w.prev;
+    }
+    if (next != null) {
+      sum += w.next * next;
+      weight += w.next;
+    }
+    return sum / weight;
+  });
 }
 
 const isoDay = (d: Date) => {
@@ -145,13 +187,8 @@ export function buildBalance(args: BuildBalanceArgs): BalanceRow[] {
     const v = tempByDate.get(d);
     return v == null ? null : v;
   });
-  const avgTemp: (number | null)[] = tempSeries.map((_, i) => {
-    const a = tempSeries[i];
-    const b = i > 0 ? tempSeries[i - 1] : null;
-    const vals = [a, b].filter((v): v is number => v != null);
-    if (vals.length === 0) return null;
-    return vals.reduce((s, v) => s + v, 0) / vals.length;
-  });
+  // Same smoothing as the workbook's 'Avg. Temp' column, which the regression uses.
+  const avgTemp = smoothTemperatures(tempSeries);
 
   const resolvePoint = (index: number, key: FlowPointName): ResolvedPoint => {
     const date = dates[index];

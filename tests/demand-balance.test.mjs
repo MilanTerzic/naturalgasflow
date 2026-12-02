@@ -1,6 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildBalance } from "../src/lib/gas/demand.ts";
+import {
+  buildBalance,
+  forecastDemand,
+  smoothTemperatures,
+  workbookCubic,
+} from "../src/lib/gas/demand.ts";
 
 const complete = ["kiskundorozsma_hu", "kireevo", "kiskundorozsma_2", "kalotina"];
 
@@ -242,4 +247,29 @@ test("missing temperature leaves demand and the storage balance missing, not zer
   // Supply alone must not be reported as a storage injection.
   assert.equal(rows[0].storage_injection_mcm, 0);
   assert.equal(rows[0].storage_imbalance_raw_mcm, 0);
+});
+
+// Reference values read from Serbian_natural_gas_balance_v8 + Kalotina.xlsx,
+// sheet 'Serbian Gas Cons. forecast' (rows without a manual per-row adjustment).
+test("calibrated cubic reproduces the workbook's predicted consumption", () => {
+  // 2021-12-02: smoothed temperature 8.91 °C -> J = 10.841179967175963 workbook mcm/d
+  assert.ok(Math.abs(workbookCubic(8.909999999999998) - 10.841179967175963) < 1e-9);
+  // 2026-03-19: 8.15 °C -> 11.141018264655584
+  assert.ok(Math.abs(workbookCubic(8.149999999999999) - 11.141018264655584) < 1e-9);
+  // 2022-01-24: -6.29 °C is floored at -6 °C -> 15.893842075704555
+  assert.ok(Math.abs(workbookCubic(-6.29) - 15.893842075704555) < 1e-9);
+});
+
+test("workbook temperature smoothing is 0.15 / 0.70 / 0.15 and never invents a day", () => {
+  // Workbook 2021-12-01..03 daily means 9.1, 10.2, 2.7 -> 'Avg. Temp' 8.91 on 12-02.
+  const s = smoothTemperatures([9.1, 10.2, 2.7]);
+  assert.ok(Math.abs(s[1] - 8.91) < 1e-9);
+  // Edge: the missing neighbour's weight is spread over existing days.
+  assert.ok(Math.abs(s[2] - (0.15 * 10.2 + 0.7 * 2.7) / 0.85) < 1e-9);
+  assert.equal(smoothTemperatures([5, null, 7])[1], null);
+});
+
+test("demand is converted from workbook mcm (10.51) to dashboard mcm (10.55)", () => {
+  const d = forecastDemand(8.909999999999998, { usePolynomial: true });
+  assert.ok(Math.abs(d - 10.841179967175963 * (10.51 / 10.55)) < 1e-9);
 });
