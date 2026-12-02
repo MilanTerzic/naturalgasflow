@@ -16,6 +16,7 @@
 import { appendFileSync } from "node:fs";
 import { chromium } from "playwright";
 import nodemailer from "nodemailer";
+import { buildEmail, sectionList } from "./email-html.mjs";
 
 const env = (name, required = true) => {
   const value = process.env[name]?.trim();
@@ -42,34 +43,22 @@ const RECIPIENTS = (TEST_TO || env("NEWSLETTER_TO"))
 const WINDOW_FROM = 17 * 60 + 5; // earliest start
 const SEND_DEADLINE = 18 * 60; // nothing is sent at or after 18:00
 const WAIT_UNTIL = 17 * 60 + 45; // wait for RBP D+1 auction results until 17:45
-const SECTIONS = [
-  "glance",
-  "map-flows",
-  "flows",
-  "prices",
-  "arbitrage",
-  "price-outlook",
-  "arbitrage-analytics",
-  "news-brief",
-  "balance",
-  "hu-storage",
-  "capacity",
-  "storage",
+// Fallback when the page metadata has no section list (older deployments). Numbers come
+// from the page (src/lib/newsletter/headline.ts) so "§4" means the same block every day.
+const FALLBACK_SECTIONS = [
+  { id: "glance", title: "At a glance" },
+  { id: "map-flows", title: "Balkan physical flows map" },
+  { id: "flows", title: "Serbian border points" },
+  { id: "prices", title: "Day-ahead hub prices" },
+  { id: "arbitrage", title: "Regional arbitrage & transport economics" },
+  { id: "price-outlook", title: "Price moves & forecasts" },
+  { id: "arbitrage-analytics", title: "HU ↔ BG arbitrage analytics" },
+  { id: "news-brief", title: "Market news & AI view" },
+  { id: "balance", title: "Serbian demand, temperature and supply" },
+  { id: "hu-storage", title: "Srbijagas storage balance" },
+  { id: "capacity", title: "Capacity and bookings" },
+  { id: "storage", title: "Gas storage" },
 ];
-const TITLES = {
-  glance: "At a glance",
-  "map-flows": "Balkan physical flows map",
-  flows: "Serbian border points",
-  prices: "Day-ahead hub prices",
-  arbitrage: "Regional arbitrage & transport economics",
-  "price-outlook": "Price moves & forecasts",
-  "arbitrage-analytics": "HU ↔ BG arbitrage analytics",
-  "news-brief": "Market news & AI view",
-  capacity: "Capacity and bookings",
-  balance: "Serbian demand, temperature and supply",
-  "hu-storage": "Srbijagas storage balance",
-  storage: "Gas storage",
-};
 const SENT_ARTIFACT = (day) => `gas-newsletter-sent-${day}`;
 
 function belgradeNow() {
@@ -113,11 +102,6 @@ async function alreadySent(day) {
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const escapeHtml = (s) =>
-  String(s).replace(
-    /[&<>"]/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c],
-  );
 
 async function render(page, url) {
   // Three attempts: a first build warms the server caches, so a reload usually renders quickly.
@@ -163,7 +147,8 @@ async function main() {
   try {
     const page = await browser.newPage({
       viewport: { width: 800, height: 1200 },
-      deviceScaleFactor: 1,
+      // 2x: images are shown at 728 px but stay sharp on phones and high-DPI screens.
+      deviceScaleFactor: 2,
       colorScheme: "dark",
     });
     const pageUrl = `${APP_URL}/newsletter?token=${encodeURIComponent(TOKEN)}&today=${today}`;
@@ -188,7 +173,7 @@ async function main() {
 
     // Alerts and the summary are in the email as text; don't repeat them in the image.
     await page.addStyleTag({ content: "[data-email-text]{display:none !important}" });
-    for (const id of SECTIONS) {
+    for (const { id } of sectionList(info, FALLBACK_SECTIONS)) {
       const element = await page.$(`[data-shot="${id}"]`);
       if (!element) continue;
       images.push({ id, png: await element.screenshot({ type: "png" }) });
@@ -197,6 +182,8 @@ async function main() {
     await browser.close();
   }
   if (!images.length) throw new Error("No newsletter sections rendered");
+  const imageBytes = images.reduce((sum, im) => sum + im.png.length, 0);
+  console.log(`Rendered ${images.length} sections, ${(imageBytes / 1e6).toFixed(1)} MB of images.`);
 
   const net =
     typeof info.netIntoSerbia === "number"
@@ -209,43 +196,13 @@ async function main() {
     info.awaiting?.length ? `No next-day price yet: ${info.awaiting.join(", ")}.` : "",
     info.waitFor?.length ? `Not published at send time: ${info.waitFor.join(", ")}.` : "",
   ].filter(Boolean);
-  const html = `<!doctype html><html><body style="margin:0;background:#0d1216;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0d1216;"><tr><td align="center">
-<table role="presentation" width="760" cellpadding="0" cellspacing="0" style="max-width:760px;width:100%;font-family:Segoe UI,Arial,sans-serif;color:#e8edf2;">
-<tr><td style="padding:24px 16px 8px;">
-<div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#5fd4cf;font-weight:600;">Serbia gas daily</div>
-<div style="font-size:24px;line-height:1.25;font-weight:600;margin-top:4px;">${escapeHtml(today)}${info.flowDay ? ` · flows for gas day ${escapeHtml(info.flowDay)}` : ""}</div>
-${
-  Array.isArray(info.alerts) && info.alerts.length
-    ? `<div style="margin:14px 0 0;padding:10px 12px;border:1px solid #b7791f;border-radius:6px;background:#1f1a10;">
-<div style="font-size:11px;letter-spacing:1px;text-transform:uppercase;color:#f6ad55;font-weight:600;">Alerts</div>
-${info.alerts.map((a) => `<div style="font-size:15px;line-height:1.5;margin-top:4px;">${escapeHtml(a)}</div>`).join("\n")}
-</div>`
-    : ""
-}
-<ul style="font-size:16px;line-height:1.55;padding-left:20px;margin:14px 0 0;">
-${info.summary.map((line) => `<li style="margin-bottom:8px;">${escapeHtml(line)}</li>`).join("\n")}
-</ul>
-${notes.map((n) => `<p style="font-size:14px;color:#e5a13a;margin:8px 0 0;">${escapeHtml(n)}</p>`).join("\n")}
-</td></tr>
-${images
-  .map(
-    ({ id }) =>
-      `<tr><td style="padding:8px 16px;"><img src="cid:${id}" alt="${escapeHtml(TITLES[id] ?? id)}" width="728" style="display:block;width:100%;max-width:728px;height:auto;border:0;border-radius:6px;"></td></tr>`,
-  )
-  .join("\n")}
-<tr><td style="padding:16px;font-size:13px;color:#8b98a5;">Sources: ENTSOG, RBP, GIE AGSI+, EEX, CEGH, Balkan Gas Hub, CEEGEX, HEnEx, BRM, Open-Meteo. Automated daily summary from the Serbia gas dashboard.</td></tr>
-</table></td></tr></table></body></html>`;
-  const alertLines =
-    Array.isArray(info.alerts) && info.alerts.length ? ["ALERTS", ...info.alerts, ""] : [];
-  const text = [
-    `Serbia gas daily · ${today}`,
-    "",
-    ...alertLines,
-    ...info.summary,
-    "",
-    ...notes,
-  ].join("\n");
+  const { html, text } = buildEmail({
+    today,
+    info,
+    notes,
+    images,
+    fallbackSections: FALLBACK_SECTIONS,
+  });
 
   const port = Number(env("SMTP_PORT", false) || 465);
   const transport = USE_SMTP
