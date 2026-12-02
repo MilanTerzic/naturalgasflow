@@ -75,6 +75,7 @@ import {
   pointRows,
   priceChartRows,
   priceDayRows,
+  shortPoint,
   storageRow,
   summarySentences,
   type PriceDayRow,
@@ -812,12 +813,13 @@ function Newsletter({ today, token }: { today: string; token: string }) {
   });
   // Daily (RBP Day-ahead) bookings of Gastrans and Transportgas Srbija, flow and reverse,
   // for the running gas day and the delivery day once its auction results are out.
+  const bookingDays = Array.from({ length: 8 }, (_, k) => addDaysISO(deliveryDay, k - 7));
   const dailyBk = pickDailyBookings(
     (rbpQ.data?.points ?? []).flatMap((p) => p.daily ?? []),
-    [today, deliveryDay],
+    bookingDays,
   );
+  // Daily bookings are shown as a tracker table in the Capacity section, not as alerts.
   const baseAlerts = buildAlerts({
-    dailyBookings: dailyBk,
     flowDay,
     borderPoints: CORRIDORS.filter((c) => c.group === "serbia").map((c) => ({
       name: c.name,
@@ -1333,7 +1335,9 @@ function Newsletter({ today, token }: { today: string; token: string }) {
         </p>
         <DailyBookingsTable
           bookings={dailyBk}
-          days={[today, deliveryDay]}
+          days={bookingDays}
+          today={today}
+          deliveryDay={deliveryDay}
           unavailable={rbpQ.isError}
         />
         {rbpQ.isError && (
@@ -1820,53 +1824,122 @@ function CapacityTable({
   );
 }
 
+/** Order rows by point, flow before reverse, so the same line is always in the same place. */
+const BOOKING_POINT_ORDER = ["Kireevo", "Kiskundorozsma 2", "Kalotina", "Kiskundorozsma 1"];
+
 function DailyBookingsTable({
   bookings,
   days,
+  today,
+  deliveryDay,
   unavailable,
 }: {
   bookings: ReturnType<typeof pickDailyBookings>;
   days: string[];
+  today: string;
+  deliveryDay: string;
   unavailable: boolean;
 }) {
   if (unavailable) return null;
+  type Line = { key: string; tso: string; point: string; direction: string; reverse: boolean };
+  const lines = new Map<string, Line>();
+  for (const b of bookings) {
+    const key = `${b.tso}|${b.point}|${b.direction}`;
+    if (!lines.has(key))
+      lines.set(key, {
+        key,
+        tso: b.tso,
+        point: shortPoint(b.point),
+        direction: b.direction,
+        reverse: b.reverse,
+      });
+  }
+  const rank = (l: Line) => {
+    const i = BOOKING_POINT_ORDER.findIndex((p) => l.point.startsWith(p));
+    return i < 0 ? BOOKING_POINT_ORDER.length : i;
+  };
+  const rows = [...lines.values()].sort(
+    (a, b) => rank(a) - rank(b) || Number(a.reverse) - Number(b.reverse) || a.key.localeCompare(b.key),
+  );
+  const cell = new Map(bookings.map((b) => [`${b.tso}|${b.point}|${b.direction}|${b.day}`, b.mcm]));
+  const value = (l: Line, d: string) => cell.get(`${l.key}|${d}`) ?? null;
+  const max = Math.max(0.01, ...bookings.map((b) => b.mcm));
+  const totals = days.map((d) =>
+    bookings.filter((b) => b.day === d).reduce((sum, b) => sum + b.mcm, 0),
+  );
   return (
     <div className="mt-4">
       <div className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-        Daily bookings (RBP day-ahead) · Gastrans and Transportgas Srbija
+        Daily bookings tracker (RBP day-ahead) · Gastrans and Transportgas Srbija · mcm/d
       </div>
-      {bookings.length === 0 ? (
+      {rows.length === 0 ? (
         <p className="mt-1 text-[12px] text-muted-foreground">
-          No daily booking on RBP for {days.map(shortDay).join(" or ")} (flow or reverse).
+          No daily booking on RBP in the last {days.length - 1} days or for {shortDay(deliveryDay)}{" "}
+          (flow or reverse).
         </p>
       ) : (
-        <table className="mt-1 w-full text-[13px]">
-          <thead className="text-left text-[11px] tracking-wide text-muted-foreground uppercase">
+        <table className="mt-1 w-full table-fixed text-[12px]">
+          <thead className="text-[10px] tracking-wide text-muted-foreground uppercase">
             <tr>
-              <th className="py-1">Gas day</th>
-              <th className="py-1">TSO</th>
-              <th className="py-1">Point</th>
-              <th className="py-1">Direction</th>
-              <th className="py-1 text-right">Booked mcm/d</th>
+              <th className="w-[26%] py-1 text-left">Point · direction</th>
+              {days.map((d) => (
+                <th
+                  key={d}
+                  className={`py-1 text-right ${d === deliveryDay ? "text-primary" : ""}`}
+                >
+                  {shortDay(d)}
+                  {d === today ? " ·T" : d === deliveryDay ? " ·D+1" : ""}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody className="num">
-            {bookings.map((b) => (
-              <tr key={`${b.day}${b.tso}${b.point}${b.direction}`} className="border-t">
-                <td className="py-1.5">{shortDay(b.day)}</td>
-                <td className="py-1.5">{b.tso}</td>
-                <td className="py-1.5">{b.point}</td>
-                <td className="py-1.5">{b.direction}</td>
-                <td className="py-1.5 text-right">{n2(b.mcm)}</td>
+            {rows.map((l) => (
+              <tr key={l.key} className="border-t">
+                <td className="py-1.5 pr-2 leading-tight">
+                  <span className="font-medium">{l.point}</span>{" "}
+                  <span style={{ color: l.reverse ? "#c77dff" : "#1e8fff" }}>
+                    {l.direction.replace(" (flow)", "").replace(" (reverse)", " ↩")}
+                  </span>
+                  <div className="text-[10px] text-muted-foreground">{l.tso}</div>
+                </td>
+                {days.map((d) => {
+                  const v = value(l, d);
+                  const pct = v === null ? 0 : Math.max(6, (v / max) * 100);
+                  const color = l.reverse ? "199,125,255" : "30,143,255";
+                  return (
+                    <td
+                      key={d}
+                      className="px-0.5 py-1.5 text-right"
+                      style={{
+                        backgroundImage:
+                          v === null
+                            ? undefined
+                            : `linear-gradient(to top, rgba(${color},0.55) ${pct}%, transparent ${pct}%)`,
+                      }}
+                    >
+                      {v === null ? <span className="text-muted-foreground/50">·</span> : n2(v)}
+                    </td>
+                  );
+                })}
               </tr>
             ))}
+            <tr className="border-t font-semibold">
+              <td className="py-1.5">Total booked</td>
+              {totals.map((t, i) => (
+                <td key={days[i]} className="px-0.5 py-1.5 text-right">
+                  {t > 0 ? n2(t) : "·"}
+                </td>
+              ))}
+            </tr>
           </tbody>
         </table>
       )}
       <p className="mt-1 text-[11px] text-muted-foreground">
-        Closed day-ahead auctions with a published allocation; within-day auctions and long-term
-        contracts outside RBP are not included. The D+1 day appears once its results are out
-        (~17:30 CET).
+        Blue = flow direction, purple ↩ = reverse. Column fill height is the booked volume on one
+        common scale; · = no daily booking. Closed day-ahead auctions with a published allocation;
+        within-day auctions and long-term contracts outside RBP are not included. The D+1 column
+        fills once its results are out (~17:30 CET).
       </p>
     </div>
   );

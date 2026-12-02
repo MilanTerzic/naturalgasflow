@@ -432,7 +432,7 @@ export const ALERT_THRESHOLDS = {
 } as const;
 
 
-const shortPoint = (p: string) =>
+export const shortPoint = (p: string) =>
   p.startsWith("Kireevo")
     ? "Kireevo"
     : p === "Kiskundorozsma 2"
