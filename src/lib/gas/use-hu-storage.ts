@@ -63,12 +63,13 @@ export function useHuStorage(
     rows,
     isLoading: (!alloc.data && live.isLoading) || noms.isLoading,
     settled: (live.isSuccess || live.isError) && (noms.isSuccess || noms.isError),
-    error: live.isError && !alloc.data
-      ? `ENTSOG allocation: ${(live.error as Error).message}`
-      : noms.isError
-        ? `MET nominations: ${(noms.error as Error).message}`
-        : null,
+    error:
+      live.isError && !alloc.data
+        ? `ENTSOG allocation: ${(live.error as Error).message}`
+        : noms.isError
+          ? `MET nominations: ${(noms.error as Error).message}`
+          : null,
   };
 }
 
-export const HU_STORAGE_NOTE = `MET: ${HU_STORAGE_ANCHORS.met.mcm} mcm at the start of ${HU_STORAGE_ANCHORS.met.date}, moved by saved MET nominations (no nomination = 0). Others: ${HU_STORAGE_ANCHORS.others.mcm} mcm at the start of ${HU_STORAGE_ANCHORS.others.date}, minus daily ENTSOG allocation at Kiskundorozsma (Horgoš 1, HU→RS) that was not MET; stops where allocation is not yet published.`;
+export const HU_STORAGE_NOTE = `Total Srbijagas gas in Hungarian storage, ${HU_STORAGE_ANCHORS.others.date} onward. Opening stock ${HU_STORAGE_ANCHORS.others.mcm} mcm (${HU_STORAGE_ANCHORS.others.date}) plus MET ${HU_STORAGE_ANCHORS.met.mcm} mcm (${HU_STORAGE_ANCHORS.met.date}, rebuilt back with saved MET nominations; no nomination = 0). Daily withdrawal = ENTSOG allocation at Kiskundorozsma (Horgoš 1, HU→RS); the series stops where allocation is not yet published. Banatski Dvor (Serbia) is shown at its working capacity: no daily stock is published.`;

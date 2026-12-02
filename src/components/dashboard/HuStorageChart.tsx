@@ -1,10 +1,10 @@
 import {
   Area,
   AreaChart,
-  Cell,
-  Pie,
-  PieChart,
+  Bar,
   CartesianGrid,
+  ComposedChart,
+  Line,
   Legend,
   ResponsiveContainer,
   Tooltip,
@@ -12,13 +12,7 @@ import {
   YAxis,
 } from "recharts";
 import { PALETTE } from "@/lib/gas/config";
-import {
-  buildHuStorage,
-  HU_STORAGE_ANCHORS,
-  type HuStorageRow,
-} from "@/lib/gas/srbijagas-hu-storage";
-import type { FlowRow } from "@/lib/gas/types";
-import { pointSource } from "@/lib/region/map-model";
+import type { HuStorageRow } from "@/lib/gas/srbijagas-hu-storage";
 
 const shortDay = (iso: string) =>
   new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", {
@@ -28,100 +22,145 @@ const shortDay = (iso: string) =>
   });
 const f2 = (v: number | null | undefined) => (v === null || v === undefined ? "—" : v.toFixed(2));
 
-export function HuStorageChart({
-  rows,
-  compact = false,
+const BD_COLOR_HU = PALETTE.huOthers;
+
+/** Withdrawal per gas day (total in Hungary), only on days whose total stock is known. */
+function withdrawalSeries(rows: HuStorageRow[]) {
+  let cum = 0;
+  return rows
+    .filter((r) => r.total !== null)
+    .map((r) => {
+      const out = r.metOut + (r.othersOut ?? 0);
+      cum += out;
+      return { date: r.date, daily: out, cumulative: cum, stock: r.total as number };
+    });
+}
+
+/** Storage-tank gauge: the fill is today's stock against a reference ("was") level. */
+function StorageTank({
+  id,
+  title,
+  value,
+  reference,
+  referenceLabel,
+  color,
+  foot,
 }: {
-  rows: HuStorageRow[];
-  compact?: boolean;
+  id: string;
+  title: string;
+  value: number | null;
+  reference: number;
+  referenceLabel: string;
+  color: string;
+  foot?: string;
 }) {
-  // Stacked areas only where both stocks are known; a MET-only tail would read as a cliff.
-  const data = rows
-    .filter((r) => r.met !== null && r.others !== null)
-    .map((r) => ({ date: r.date, MET: r.met, Others: r.others }));
+  const pct = value === null || reference <= 0 ? 0 : Math.max(0, Math.min(1, value / reference));
+  const x = 14;
+  const y = 16;
+  const w = 92;
+  const h = 120;
+  const fillH = h * pct;
   return (
-    <ResponsiveContainer width="100%" height="100%">
-      <AreaChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-        <CartesianGrid stroke="var(--border)" strokeOpacity={0.6} vertical={false} />
-        <XAxis dataKey="date" tick={{ fontSize: 12 }} tickFormatter={shortDay} minTickGap={24} />
-        <YAxis tick={{ fontSize: 12 }} width={40} unit={compact ? "" : ""} />
-        {!compact && (
-          <Tooltip
-            labelFormatter={(l) => shortDay(String(l))}
-            formatter={(v: number | string) => [typeof v === "number" ? `${v.toFixed(2)} mcm` : v]}
-          />
-        )}
-        <Legend wrapperStyle={{ fontSize: 12 }} />
-        <Area
-          type="stepAfter"
-          dataKey="Others"
-          stackId="s"
-          stroke={PALETTE.huOthers}
-          fill={PALETTE.huOthers}
-          fillOpacity={0.35}
-          isAnimationActive={false}
+    <div className="flex flex-col items-center rounded-md border bg-background px-3 py-3">
+      <div className="mb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+        {title}
+      </div>
+      <svg viewBox="0 0 150 156" className="h-[150px] w-[144px]" role="img" aria-label={title}>
+        <defs>
+          <clipPath id={`${id}-clip`}>
+            <rect x={x} y={y} width={w} height={h} rx={14} />
+          </clipPath>
+        </defs>
+        <rect x={x} y={y} width={w} height={h} rx={14} fill="var(--muted)" fillOpacity={0.5} />
+        <g clipPath={`url(#${id}-clip)`}>
+          <rect x={x} y={y + h - fillH} width={w} height={fillH} fill={color} fillOpacity={0.75} />
+          <rect x={x} y={y + h - fillH} width={w} height={3} fill={color} />
+        </g>
+        <rect
+          x={x}
+          y={y}
+          width={w}
+          height={h}
+          rx={14}
+          fill="none"
+          stroke="var(--border)"
+          strokeWidth={2}
         />
-        <Area
-          type="stepAfter"
-          dataKey="MET"
-          stackId="s"
-          stroke={PALETTE.huMet}
-          fill={PALETTE.huMet}
-          fillOpacity={0.55}
-          isAnimationActive={false}
-        />
-      </AreaChart>
-    </ResponsiveContainer>
+        {[0.25, 0.5, 0.75].map((t) => (
+          <g key={t}>
+            <line
+              x1={x + w}
+              x2={x + w + 6}
+              y1={y + h * (1 - t)}
+              y2={y + h * (1 - t)}
+              stroke="var(--muted-foreground)"
+              strokeWidth={1}
+            />
+            <text x={x + w + 9} y={y + h * (1 - t) + 3} fontSize={9} fill="var(--muted-foreground)">
+              {t * 100}%
+            </text>
+          </g>
+        ))}
+        <text
+          x={x + w / 2}
+          y={y + h / 2 + 6}
+          textAnchor="middle"
+          fontSize={22}
+          fontWeight={700}
+          fill="var(--foreground)"
+        >
+          {value === null ? "—" : `${(pct * 100).toFixed(0)}%`}
+        </text>
+      </svg>
+      <div className="num text-[18px] font-semibold">
+        {f2(value)} <span className="text-[12px] font-normal text-muted-foreground">mcm</span>
+      </div>
+      <div className="num text-center text-[11px] text-muted-foreground">
+        {referenceLabel}: {reference.toFixed(0)} mcm
+      </div>
+      {foot && <div className="num text-center text-[11px] text-muted-foreground">{foot}</div>}
+    </div>
   );
 }
 
-/** Latest-day figures under the chart. */
-export function HuStorageSummary({ rows }: { rows: HuStorageRow[] }) {
-  const lastOthers = [...rows].reverse().find((r) => r.others !== null);
-  const lastMet = rows.at(-1);
-  const week = (pick: (r: HuStorageRow) => number | null, date?: string) => {
-    if (!date) return null;
-    const ref = rows.find((r) => r.date === addDaysIso(date, -7));
-    const now = rows.find((r) => r.date === date);
-    const a = ref ? pick(ref) : null;
-    const b = now ? pick(now) : null;
-    return a !== null && b !== null ? b - a : null;
-  };
-  const items = [
-    {
-      label: `MET · end of ${lastMet ? shortDay(lastMet.date) : "—"}`,
-      value: lastMet?.met ?? null,
-      delta: week((r) => r.met, lastMet?.date),
-    },
-    {
-      label: `Others · end of ${lastOthers ? shortDay(lastOthers.date) : "—"}`,
-      value: lastOthers?.others ?? null,
-      delta: week((r) => r.others, lastOthers?.date),
-    },
-    {
-      label: `Total · end of ${lastOthers ? shortDay(lastOthers.date) : "—"}`,
-      value: lastOthers?.total ?? null,
-      delta: week((r) => r.total, lastOthers?.date),
-    },
-  ];
+/** Daily withdrawal (bars, left axis) and cumulative withdrawal (line, right axis). */
+export function HuWithdrawalChart({ rows }: { rows: HuStorageRow[] }) {
+  const data = withdrawalSeries(rows);
   return (
-    <div className="grid grid-cols-3 gap-2">
-      {items.map((i) => (
-        <div key={i.label} className="rounded-md border bg-background px-3 py-2">
-          <div className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-            {i.label}
-          </div>
-          <div className="num text-[18px] font-semibold">
-            {f2(i.value)} <span className="text-[12px] font-normal text-muted-foreground">mcm</span>
-          </div>
-          <div className="num text-[12px] text-muted-foreground">
-            {i.delta === null
-              ? ""
-              : `${i.delta >= 0 ? "+" : "−"}${Math.abs(i.delta).toFixed(2)} w/w`}
-          </div>
-        </div>
-      ))}
-    </div>
+    <ResponsiveContainer width="100%" height="100%">
+      <ComposedChart data={data} margin={{ top: 8, right: 4, left: 0, bottom: 0 }}>
+        <CartesianGrid stroke="var(--border)" strokeOpacity={0.6} vertical={false} />
+        <XAxis dataKey="date" tick={{ fontSize: 12 }} tickFormatter={shortDay} minTickGap={24} />
+        <YAxis yAxisId="d" tick={{ fontSize: 12 }} width={36} />
+        <YAxis yAxisId="c" orientation="right" tick={{ fontSize: 12 }} width={40} />
+        <Tooltip
+          labelFormatter={(l) => shortDay(String(l))}
+          formatter={(v: number | string, n: string) => [
+            typeof v === "number" ? `${v.toFixed(2)} mcm` : v,
+            n,
+          ]}
+        />
+        <Legend wrapperStyle={{ fontSize: 12 }} />
+        <Bar
+          yAxisId="d"
+          dataKey="daily"
+          name="Daily withdrawal"
+          fill={BD_COLOR_HU}
+          fillOpacity={0.7}
+          isAnimationActive={false}
+        />
+        <Line
+          yAxisId="c"
+          type="monotone"
+          dataKey="cumulative"
+          name="Cumulative withdrawal"
+          stroke={PALETTE.huMet}
+          strokeWidth={2}
+          dot={false}
+          isAnimationActive={false}
+        />
+      </ComposedChart>
+    </ResponsiveContainer>
   );
 }
 
@@ -131,77 +170,87 @@ function addDaysIso(iso: string, days: number) {
   return d.toISOString().slice(0, 10);
 }
 
-/** MET vs Others share of the latest day on which both stocks are known. */
-export function HuStoragePie({ rows }: { rows: HuStorageRow[] }) {
-  const last = [...rows].reverse().find((r) => r.met !== null && r.others !== null && r.total);
-  if (!last) {
-    return (
-      <div className="flex h-full items-center justify-center text-[12px] text-muted-foreground">
-        No day with both stocks yet
-      </div>
-    );
-  }
-  const total = last.total!;
-  const data = [
-    { name: "MET", value: Math.max(0, last.met!), color: PALETTE.huMet },
-    { name: "Others", value: Math.max(0, last.others!), color: PALETTE.huOthers },
-  ];
-  const pct = (v: number) => (total > 0 ? `${((v / total) * 100).toFixed(1)}%` : "—");
-  return (
-    <div className="flex h-full flex-col">
-      <div className="text-center text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-        Share · end of {shortDay(last.date)}
-      </div>
-      <div className="min-h-0 flex-1">
-        <ResponsiveContainer width="100%" height="100%">
-          <PieChart>
-            <Pie
-              data={data}
-              dataKey="value"
-              nameKey="name"
-              innerRadius="45%"
-              outerRadius="80%"
-              startAngle={90}
-              endAngle={-270}
-              stroke="var(--card)"
-              strokeWidth={2}
-              isAnimationActive={false}
-              labelLine={false}
-              label={({ name, value }: { name: string; value: number }) => `${name} ${pct(value)}`}
-            >
-              {data.map((d) => (
-                <Cell key={d.name} fill={d.color} />
-              ))}
-            </Pie>
-          </PieChart>
-        </ResponsiveContainer>
-      </div>
-    </div>
-  );
-}
-
-/** Stock over time on one half, MET/Others share on the other; quantities underneath. */
+/**
+ * Total Srbijagas stock in Hungary (no MET / Others split) as a tank against the stock at the
+ * start of the series, Banatski Dvor in Serbia as a tank at working capacity, and the daily +
+ * cumulative withdrawal history beside them.
+ */
 export function HuStoragePanel({
   rows,
-  compact = false,
   height = 260,
 }: {
   rows: HuStorageRow[];
   compact?: boolean;
   height?: number;
 }) {
+  const series = withdrawalSeries(rows);
+  const first = rows.find((r) => r.total !== null);
+  const last = [...rows].reverse().find((r) => r.total !== null);
+  // Stock before the first gas day = its closing stock plus what left that day.
+  const start = first ? (first.total as number) + first.metOut + (first.othersOut ?? 0) : 0;
+  const cum = series.at(-1)?.cumulative ?? 0;
+  const lastOut = series.at(-1)?.daily ?? null;
+  const avg7 = series.length
+    ? series.slice(-7).reduce((a, b) => a + b.daily, 0) / Math.min(7, series.length)
+    : null;
+  const ref = last ? rows.find((r) => r.date === addDaysIso(last.date, -7)) : undefined;
+  const wow = last && ref?.total != null ? (last.total as number) - ref.total : null;
+  const lastDay = last ? shortDay(last.date) : "—";
+  const tiles = [
+    {
+      label: `Hungary · end of ${lastDay}`,
+      value: f2(last?.total),
+      foot: wow === null ? "" : `${wow >= 0 ? "+" : "−"}${Math.abs(wow).toFixed(2)} w/w`,
+    },
+    {
+      label: "Withdrawn since start",
+      value: f2(cum),
+      foot: first ? `since ${shortDay(first.date)}` : "",
+    },
+    {
+      label: `Last day · ${lastDay}`,
+      value: f2(lastOut),
+      foot: avg7 === null ? "" : `7-day avg ${avg7.toFixed(2)} mcm/d`,
+    },
+  ];
   return (
     <div>
-      <div className="grid gap-4 md:grid-cols-2" style={{ minHeight: height }}>
-        <div style={{ height }}>
-          <HuStorageChart rows={rows} compact={compact} />
+      <div className="grid gap-4 md:grid-cols-[auto_1fr]">
+        <div className="grid grid-cols-2 gap-3">
+          <StorageTank
+            id="hu"
+            title="Hungary"
+            value={last?.total ?? null}
+            reference={start}
+            referenceLabel={first ? `at start (${shortDay(first.date)})` : "at start"}
+            color={PALETTE.huOthers}
+          />
+          <StorageTank
+            id="bd"
+            title="Banatski Dvor"
+            value={BANATSKI_DVOR_CAPACITY_MCM}
+            reference={BANATSKI_DVOR_CAPACITY_MCM}
+            referenceLabel="working capacity"
+            color={PALETTE.kalotina}
+            foot="assumed full · no daily data"
+          />
         </div>
-        <div style={{ height }}>
-          <HuStoragePie rows={rows} />
+        <div style={{ height: Math.max(height, 220) }}>
+          <HuWithdrawalChart rows={rows} />
         </div>
       </div>
-      <div className="mt-3">
-        <HuStorageSummary rows={rows} />
+      <div className="mt-3 grid grid-cols-3 gap-2">
+        {tiles.map((t) => (
+          <div key={t.label} className="rounded-md border bg-background px-3 py-2">
+            <div className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+              {t.label}
+            </div>
+            <div className="num text-[18px] font-semibold">
+              {t.value} <span className="text-[12px] font-normal text-muted-foreground">mcm</span>
+            </div>
+            <div className="num text-[12px] text-muted-foreground">{t.foot}</div>
+          </div>
+        ))}
       </div>
     </div>
   );
