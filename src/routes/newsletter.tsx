@@ -1777,7 +1777,8 @@ const SOURCE_SERIES = [
 
 /** Supply by source for one gas day; null when the day has no complete allocation supply. */
 function sourceMix(b: BalanceRows[number], nominations: Map<string, number>) {
-  if (!b.supply_available || b.is_forecast) return null;
+  // The balancing residual needs a demand estimate too (temperature); otherwise skip the day.
+  if (!(b.balance_available ?? b.supply_available) || b.is_forecast) return null;
   const hu = splitHungaryEntry(b.kiskundorozsma_entry_mcm, nominations.get(b.date) ?? null);
   return {
     domestic: b.domestic_production_mcm,

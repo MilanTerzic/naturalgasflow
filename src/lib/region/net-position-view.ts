@@ -100,7 +100,13 @@ export function buildNetRows(args: {
           exports: serbia.exit! + serbia.bosnia!,
           byNeighbour: serbia.byNeighbour ?? {},
           production: avg((b) => b.domestic_production_mcm) ?? 0,
-          storage: avg((b) => b.storage_withdrawal_mcm - b.storage_injection_mcm) ?? 0,
+          storage:
+            avg((b) =>
+              // Skip days whose storage balance could not be computed (flag set by buildBalance).
+              b.balance_available === false
+                ? null
+                : b.storage_withdrawal_mcm - b.storage_injection_mcm,
+            ) ?? 0,
           consumption: avg((b) => (b.is_forecast ? null : b.demand_mcm)),
           outsideNet: ["storage", "production"],
         }),

@@ -37,7 +37,8 @@ export function KpiRow({ balance, selectedDate }: { balance: BalanceRow[]; selec
     : cur.estimated_from
       ? `Estimated using published allocation observations from ${cur.estimated_from}`
       : `Estimated from ENTSOG ${provisionalText}; allocation not yet published`;
-  const supplyAvailable = cur.supply_available;
+  // Storage balance needs supply and a demand estimate (temperature); older rows lack the flag.
+  const supplyAvailable = cur.balance_available ?? cur.supply_available;
   const rawBalance = cur.storage_imbalance_raw_mcm;
   const balanceTone = !supplyAvailable ? "warning" : rawBalance >= 0 ? "positive" : "negative";
   const balanceStatus = !supplyAvailable ? "Unavailable" : rawBalance >= 0 ? "Surplus" : "Deficit";
@@ -120,7 +121,7 @@ export function KpiRow({ balance, selectedDate }: { balance: BalanceRow[]; selec
         <KpiCard
           label="Belgrade temperature"
           value={fmtTemp(cur.temperature_c)}
-          hint={`2-day average ${fmtTemp(cur.avg_temperature_c)}`}
+          hint={`Smoothed (model input) ${fmtTemp(cur.avg_temperature_c)}`}
           icon={<Thermometer />}
         />
         <KpiCard

@@ -40,7 +40,8 @@ export interface BalanceRow {
   avg_temperature_c: number | null;
   temperature_actual_c: number | null;
   temperature_forecast_c: number | null;
-  demand_mcm: number;
+  /** Modelled Serbian demand, mcm/d; null when no temperature is available. */
+  demand_mcm: number | null;
   required_actual_mcm: number | null;
   required_forecast_mcm: number | null;
   kalotina_entry_mcm: number;
@@ -52,6 +53,10 @@ export interface BalanceRow {
   serbian_available_supply_mcm: number;
   // False for future days until a genuine supply forecast is available.
   supply_available: boolean;
+  /** A demand estimate exists (temperature available). */
+  demand_available?: boolean;
+  /** Supply and demand both available, so the storage balance fields are meaningful. */
+  balance_available?: boolean;
   // Raw system balance = available supply - demand.
   storage_imbalance_raw_mcm: number;
   // Feasible storage action after injection/withdrawal limits are applied.
@@ -97,8 +102,8 @@ export interface CapacityAuctionRow {
   status: string;
   valid_from: string;
   valid_to: string;
-  /** MWh/d, converted from RBP's kWh/h or kWh/d. */
-  offered_mwh: number;
+  /** MWh/d, converted from RBP's kWh/h or kWh/d; null when RBP's unit is not recognised. */
+  offered_mwh: number | null;
   /** MWh/d allocated on a closed auction; null when RBP published none. */
   allocated_mwh?: number | null;
   entry_tso?: string;

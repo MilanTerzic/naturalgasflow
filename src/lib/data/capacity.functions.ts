@@ -352,6 +352,9 @@ class EntsogCapacityProvider implements CapacityDataProvider {
   }
 }
 
+const roundOrNull = (v: number | null | undefined) =>
+  v == null || !Number.isFinite(v) ? null : Math.round(v);
+
 // RBP quantities are kWh/h (Gastrans, FGSZ) or kWh/d (Transportgas, Bulgartransgaz), as
 // stated in the row's reserve-price unit. Rows with an unknown unit return null.
 function rbpToMwhPerDay(value: number | null | undefined, row: RbpAuctionApiRow): number | null {
@@ -393,11 +396,10 @@ async function fetchRbpPointAuctions(
     status: r.status ?? "",
     valid_from: (r.capacityValidFromUTC ?? "").slice(0, 10),
     valid_to: (r.capacityValidToUTC ?? "").slice(0, 10),
-    offered_mwh: Math.round(rbpToMwhPerDay(r.offeredCapacity, r) ?? 0),
+    // Unknown RBP unit -> null (shown as missing), never 0.
+    offered_mwh: roundOrNull(rbpToMwhPerDay(r.offeredCapacity, r)),
     allocated_mwh:
-      r.unitsAllocated == null
-        ? null
-        : Math.round(rbpToMwhPerDay(Number(r.unitsAllocated), r) ?? 0),
+      r.unitsAllocated == null ? null : roundOrNull(rbpToMwhPerDay(Number(r.unitsAllocated), r)),
     entry_tso: r.entryTSOName,
     exit_tso: r.exitTSOName,
     source: "RBP" as const,
