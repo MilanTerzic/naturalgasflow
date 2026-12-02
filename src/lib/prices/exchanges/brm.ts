@@ -182,7 +182,7 @@ export function parseBrm(
   return out;
 }
 
-async function loadRates(
+export async function loadRates(
   years: number[],
 ): Promise<{ rates: Map<string, number>; errors: string[] }> {
   const rates = new Map<string, number>();

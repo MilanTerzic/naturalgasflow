@@ -12,10 +12,12 @@ export const HISTORY_HUBS = [
   "CEEGEX",
   "TTF",
   "CEGH",
+  "BRM",
   "BGH_MA",
   "CEEGEX_MA",
   "TTF_MA",
   "CEGH_MA",
+  "BRM_MA",
 ] as const;
 export type HistoryHub = (typeof HISTORY_HUBS)[number];
 
@@ -93,6 +95,29 @@ export const fetchPriceHistory = createServerFn({ method: "POST" })
   });
 
 const IMPORT_LIMIT = 40_000;
+
+/**
+ * BNR EUR reference rates (RON per 1 EUR) for converting imported BRM prices. Fetched on the
+ * server because BNR does not allow browser requests. Years that fail are reported; their
+ * days stay unconverted (left out of the import), never filled with another rate.
+ */
+export const fetchBnrEurRates = createServerFn({ method: "POST" })
+  .inputValidator((d: { from: string; to: string }) => {
+    if (!ISO.test(d?.from ?? "") || !ISO.test(d?.to ?? "") || d.from > d.to)
+      throw new Error("Invalid date range.");
+    return d;
+  })
+  .handler(async ({ data }) => {
+    const { loadRates } = await import("@/lib/prices/exchanges/brm");
+    const years: number[] = [];
+    for (let y = Number(data.from.slice(0, 4)) - 1; y <= Number(data.to.slice(0, 4)); y++)
+      years.push(y);
+    const { rates, errors } = await loadRates(years);
+    return {
+      rates: Object.fromEntries([...rates].filter(([d]) => d >= `${years[0]}-12-01`)),
+      error: errors.length ? errors.join("; ") : null,
+    };
+  });
 
 /** Upserts a parsed sheet. Imported prices are stored as final, source = 'import'. */
 export const importPriceHistory = createServerFn({ method: "POST" })

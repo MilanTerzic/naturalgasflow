@@ -1,7 +1,11 @@
 import { useState } from "react";
 import { Sparkles, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { arbitrageBrief, importPriceHistory } from "@/lib/data/arbitrage.functions";
+import {
+  arbitrageBrief,
+  fetchBnrEurRates,
+  importPriceHistory,
+} from "@/lib/data/arbitrage.functions";
 import { parseCsv, parsePriceSheet, type ImportHub, type ImportResult } from "@/lib/gas/arb/import";
 import { readXlsx } from "@/lib/prices/exchanges/xlsx";
 import { cn } from "@/lib/utils";
@@ -47,12 +51,27 @@ export function ImportPanel({
     if (!f) return;
     setFileName(f.name);
     try {
-      if (/\.(xlsx|xlsm)$/i.test(f.name)) {
-        const wb = await readXlsx(new Uint8Array(await f.arrayBuffer()));
-        setParsed(wb.sheetNames.map((s) => ({ sheet: s, result: parsePriceSheet(wb.sheets[s]) })));
-      } else {
-        setParsed([{ sheet: f.name, result: parsePriceSheet(parseCsv(await f.text())) }]);
+      const sheets: { sheet: string; rows: string[][] }[] = /\.(xlsx|xlsm)$/i.test(f.name)
+        ? await readXlsx(new Uint8Array(await f.arrayBuffer())).then((wb) =>
+            wb.sheetNames.map((s) => ({ sheet: s, rows: wb.sheets[s] })),
+          )
+        : [{ sheet: f.name, rows: parseCsv(await f.text()) }];
+      let parsed = sheets.map(({ sheet, rows }) => ({ sheet, result: parsePriceSheet(rows) }));
+      // BRM prices come in RON: fetch BNR EUR rates for their dates, then read again.
+      const ron = parsed.map((p) => p.result.ronRange).filter((r) => r != null);
+      if (ron.length) {
+        const from = ron.map((r) => r.from).sort()[0];
+        const to = ron.map((r) => r.to).sort()[ron.length - 1];
+        const fx = await fetchBnrEurRates({ data: { from, to } });
+        const ronPerEur = new Map(Object.entries(fx.rates));
+        parsed = sheets.map(({ sheet, rows }) => ({
+          sheet,
+          result: parsePriceSheet(rows, { ronPerEur }),
+        }));
+        if (fx.error)
+          parsed[0].result.issues.push(`Some BNR rates could not be loaded: ${fx.error}`);
       }
+      setParsed(parsed);
     } catch (err) {
       setMsg({
         tone: "err",
