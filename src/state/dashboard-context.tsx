@@ -68,7 +68,10 @@ function readScenario(): PersistedScenario {
     const parsed = JSON.parse(raw) as Partial<PersistedScenario>;
     // Scenarios saved before the model choice existed were tuned for the cubic (+1 shift).
     // They move to the fitted model with its own shift; the other settings are kept.
-    const legacy = parsed.demandModel !== "hdd" && parsed.demandModel !== "cubic";
+    const legacy =
+      parsed.demandModel !== "hdd" &&
+      parsed.demandModel !== "cubic" &&
+      parsed.demandModel !== "hdd_power";
     return {
       demandModel: legacy ? DEFAULTS.demandModel : (parsed.demandModel as DemandModel),
       usePolynomial: parsed.usePolynomial ?? DEFAULTS.usePolynomial,

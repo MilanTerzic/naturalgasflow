@@ -30,9 +30,38 @@ export const DEMAND_HDD_MODEL = {
   backtest: { mape: 9.5, heatingMape: 8.5, summerMape: 10.5, previousMape: 11.5, previousHeatingMape: 12.7 },
 } as const;
 
-export type DemandModel = "hdd" | "cubic";
+/**
+ * "hdd_power" = the fitted HDD curve with its average gas-to-power burn taken out of the base
+ * and replaced by the recent ENTSO-E burn, plus a decaying correction from recent clean days
+ * (see demand-adjust.ts). Opt-in until it has run alongside "hdd" for a few weeks.
+ */
+export type DemandModel = "hdd" | "cubic" | "hdd_power";
 /** Curve shift each model is meant to run with (the cubic ran with +1 mcm/d). */
-export const DEMAND_MODEL_DEFAULT_SHIFT: Record<DemandModel, number> = { hdd: 0, cubic: 1 };
+export const DEMAND_MODEL_DEFAULT_SHIFT: Record<DemandModel, number> = { hdd: 0, cubic: 1, hdd_power: 0 };
+
+/**
+ * Settings of the "hdd_power" demand model. None of these is fitted yet: the embedded burn is
+ * an estimate (Pančevo CHP, ~0.5 mcm/d at 50% efficiency) to be replaced by the mean of the
+ * ENTSO-E series over the calibration window, and the clean-day window assumes Banatski Dvor
+ * is full and not yet withdrawing (the dashboard's own assumption for storage).
+ */
+export const DEMAND_V2 = {
+  /** Gas-to-power burn assumed to sit inside DEMAND_HDD_MODEL.baseMcm, mcm/d. */
+  embeddedPowerBurnMcm: 0.45,
+  /** Days of ENTSO-E burn averaged for the forecast, and the fewest that are trusted. */
+  powerBurnDays: 10,
+  powerBurnMinDays: 5,
+  /** Clean days (supply minus modelled demand) used for the bias, their half-life and cap. */
+  biasDays: 14,
+  biasMinDays: 5,
+  biasHalfLifeDays: 3,
+  biasCapMcm: 1.0,
+  /** How fast the bias fades over the forecast days. */
+  biasFadeHalfLifeDays: 3,
+  /** Calendar window (MM-DD, inclusive) in which a day counts as clean for the bias. */
+  cleanFrom: "10-01",
+  cleanTo: "12-15",
+} as const;
 
 /** Assumed efficiency for converting gas-fired electricity into gas burn (display only). */
 export const GAS_TO_POWER_EFFICIENCY = 0.5;

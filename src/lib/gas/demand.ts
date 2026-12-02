@@ -1,4 +1,5 @@
 // Demand model + balance builder.
+import { fadedBias, forecastPowerBurn, hddNonPowerDemand } from "./demand-adjust";
 import {
   BIH_SHARE,
   CURVE_DISTORTION_DEFAULT,
@@ -30,6 +31,8 @@ export function polyval(coeffs: readonly number[], x: number): number {
  * Serbian demand (excluding Bosnia), mcm/d, from the 2-day mean Belgrade temperature.
  * - "hdd" (default): heating-degree-day model fitted on Eurostat monthly consumption
  *   (DEMAND_HDD_MODEL; see scripts/demand/calibrate.mjs).
+ * - "hdd_power": the same curve with its average power burn replaced by `powerBurnMcm`
+ *   (demand-adjust.ts); falls back to the plain curve when no burn is given.
  * - "cubic": the previous dashboard curve (or its linear fallback), meant to run with a
  *   +1 mcm/d curve shift.
  * Distortion scales and shift adds to either model. No temperature gives null, never 0.
@@ -41,6 +44,8 @@ export function forecastDemand(
     usePolynomial?: boolean;
     curveShift?: number;
     curveDistortion?: number;
+    /** Gas-to-power burn for the "hdd_power" model, mcm/d. */
+    powerBurnMcm?: number;
   } = {},
 ): number | null {
   if (avgTempC == null || Number.isNaN(avgTempC)) return null;
@@ -54,7 +59,11 @@ export function forecastDemand(
   const raw =
     model === "hdd"
       ? hddDemand(avgTempC)
-      : polyval(usePoly ? POLY_COEFFS : LINEAR_COEFFS, avgTempC);
+      : model === "hdd_power"
+        ? opts.powerBurnMcm == null
+          ? hddDemand(avgTempC)
+          : hddNonPowerDemand(avgTempC) + opts.powerBurnMcm
+        : polyval(usePoly ? POLY_COEFFS : LINEAR_COEFFS, avgTempC);
   return raw * distortion + shift;
 }
 
@@ -103,6 +112,10 @@ export interface BuildBalanceArgs {
   domesticProduction?: number;
   maxStorageInjection?: number;
   maxStorageWithdrawal?: number;
+  /** "hdd_power" only: ENTSO-E gas burn per past day, mcm/d (today and later use the forecast). */
+  powerBurnByDate?: Record<string, number | null | undefined>;
+  /** "hdd_power" only: bias from recent clean days, mcm/d, faded over the forecast days. */
+  biasMcm?: number;
 }
 
 type ResolvedPoint = {
@@ -155,7 +168,13 @@ export function buildBalance(args: BuildBalanceArgs): BalanceRow[] {
     domesticProduction = DOMESTIC_PRODUCTION_MCM,
     maxStorageInjection = MAX_STORAGE_INJECTION,
     maxStorageWithdrawal = MAX_STORAGE_WITHDRAWAL,
+    powerBurnByDate,
+    biasMcm = 0,
   } = args;
+  const powerBurnForecast =
+    demandModel === "hdd_power" && powerBurnByDate
+      ? forecastPowerBurn(powerBurnByDate, todayIso).burnMcm
+      : undefined;
 
   const tempByDate = new Map<string, number | null>();
   for (const r of temps) tempByDate.set(r.date, r.temperature_c);
@@ -239,12 +258,20 @@ export function buildBalance(args: BuildBalanceArgs): BalanceRow[] {
     const temp = tempSeries[i];
     const avg = avgTemp[i];
 
-    const demandRaw = forecastDemand(avg, {
+    const pastBurn = date < todayIso ? powerBurnByDate?.[date] : undefined;
+    const demandBase = forecastDemand(avg, {
       model: demandModel,
       usePolynomial,
       curveShift,
       curveDistortion,
+      powerBurnMcm:
+        demandModel === "hdd_power" ? (pastBurn ?? powerBurnForecast) : undefined,
     });
+    const demandRaw =
+      demandBase == null || demandModel !== "hdd_power" || date < todayIso
+        ? demandBase
+        : demandBase +
+          fadedBias(biasMcm, Math.round((ts - Date.parse(`${todayIso}T00:00:00Z`)) / 86_400_000));
     const demand =
       demandRaw == null ? null : Math.min(MAX_SERBIAN_DAILY_MCM, clipLow(demandRaw, 0));
 
