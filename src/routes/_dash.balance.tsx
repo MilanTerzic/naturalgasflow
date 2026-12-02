@@ -10,6 +10,7 @@ import { MetHuNominationsTable } from "@/components/dashboard/MetHuNominationsTa
 import { HuStoragePanel } from "@/components/dashboard/HuStorageChart";
 import { HU_STORAGE_NOTE, useHuStorage } from "@/lib/gas/use-hu-storage";
 import { listMetHuNominations } from "@/lib/met-hu-nominations.functions";
+import { fetchRbpBookings } from "@/lib/data/rbp-bookings.functions";
 import { KpiRow } from "@/components/dashboard/KpiRow";
 import { MobileControlsSheet } from "@/components/dashboard/Sidebar";
 import { StorageChart } from "@/components/dashboard/StorageChart";
@@ -63,6 +64,21 @@ function BalancePage() {
     staleTime: 30 * 1000,
     refetchOnWindowFocus: false,
   });
+  // RBP capacity booked at Kiskundorozsma 1 (HU→RS) per gas day. Used only as a provisional
+  // "HU entry" for days ENTSOG has not published an allocation for yet (typically tomorrow).
+  const rbpQuery = useQuery({
+    queryKey: ["balance-rbp-kkd1", today],
+    queryFn: () => fetchRbpBookings({ data: { from: today, to: nextNominationDay(nextNominationDay(today)) } }),
+    enabled: mode === "live",
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+  const rbpBooked: Record<string, number> = {};
+  for (const point of rbpQuery.data?.points ?? []) {
+    if (point.corridor !== "hu_rs_1") continue;
+    for (const day of point.days)
+      if (Object.keys(day.byProduct).length > 0 && day.total > 0) rbpBooked[day.date] = day.total;
+  }
   const nominationError = nominationQuery.isError
     ? nominationQuery.error instanceof Error
       ? nominationQuery.error.message
@@ -112,6 +128,7 @@ function BalancePage() {
               balance={balance}
               today={today}
               nominations={mode === "live" ? (nominationQuery.data ?? []) : []}
+              rbpBooked={mode === "live" ? rbpBooked : {}}
               loading={mode === "live" && nominationQuery.isFetching && !nominationQuery.data}
               loadError={nominationError}
               disabled={mode !== "live"}
