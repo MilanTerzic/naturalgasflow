@@ -219,29 +219,33 @@ export function HuStoragePanel({
   ];
   return (
     <div>
-      <div className="grid gap-4 md:grid-cols-[auto_1fr]">
-        <div className="grid grid-cols-2 gap-3">
-          <StorageTank
-            id="hu"
-            title="Hungary"
-            value={last?.total ?? null}
-            reference={start}
-            referenceLabel={first ? `at start (${shortDay(first.date)})` : "at start"}
-            color={PALETTE.huOthers}
-          />
-          <StorageTank
-            id="bd"
-            title="Banatski Dvor"
-            value={bd ? bd.stock : BANATSKI_DVOR_CAPACITY_MCM}
-            reference={BANATSKI_DVOR_CAPACITY_MCM}
-            referenceLabel="working capacity"
-            color={PALETTE.kalotina}
-            foot={
-              bd?.from
-                ? `est. · −${bd.withdrawn.toFixed(1)} mcm inferred since ${shortDay(bd.from)}${bd.partial ? " (partial)" : ""}`
-                : "assumed full · no withdrawal inferred"
-            }
-          />
+      {/* Tanks side by side, the withdrawal chart full width below them so it stays readable. */}
+      <div className="grid grid-cols-2 gap-3">
+        <StorageTank
+          id="hu"
+          title="Hungary"
+          value={last?.total ?? null}
+          reference={start}
+          referenceLabel={first ? `at start (${shortDay(first.date)})` : "at start"}
+          color={PALETTE.huOthers}
+        />
+        <StorageTank
+          id="bd"
+          title="Banatski Dvor"
+          value={bd ? bd.stock : BANATSKI_DVOR_CAPACITY_MCM}
+          reference={BANATSKI_DVOR_CAPACITY_MCM}
+          referenceLabel="working capacity"
+          color={PALETTE.kalotina}
+          foot={
+            bd?.from
+              ? `est. · −${bd.withdrawn.toFixed(1)} mcm inferred since ${shortDay(bd.from)}${bd.partial ? " (partial)" : ""}`
+              : "assumed full · no withdrawal inferred"
+          }
+        />
+      </div>
+      <div className="mt-4">
+        <div className="mb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+          Hungary · Srbijagas daily and cumulative withdrawal, mcm
         </div>
         <div style={{ height: Math.max(height, 220) }}>
           <HuWithdrawalChart rows={rows} />
