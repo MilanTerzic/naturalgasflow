@@ -9,6 +9,7 @@ import { GasToPowerCard } from "@/components/dashboard/GasToPowerCard";
 import { MetHuNominationsTable } from "@/components/dashboard/MetHuNominationsTable";
 import { BANATSKI_DVOR_CAPACITY_MCM, HuStoragePanel } from "@/components/dashboard/HuStorageChart";
 import { bdStock } from "@/lib/gas/banatski-dvor";
+import { BD_ASSUMED_FULL_ON } from "@/lib/gas/config";
 import { HU_STORAGE_NOTE, useHuStorage } from "@/lib/gas/use-hu-storage";
 import { listMetHuNominations } from "@/lib/met-hu-nominations.functions";
 import { fetchRbpBookings } from "@/lib/data/rbp-bookings.functions";
@@ -134,7 +135,7 @@ function BalancePage() {
               loadError={nominationError}
               disabled={mode !== "live"}
             />
-            <SrbijagasHuStorageCard today={today} balance={balance} />
+            <SrbijagasHuStorageCard today={today} />
             <div className="grid gap-4 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
               <ChartCard
                 title="Belgrade temperature and demand driver"
@@ -360,9 +361,25 @@ function getFreshnessLabel({
 const loadSessionNominations = (from: string, to: string) =>
   listMetHuNominations({ data: { from, to } });
 
-function SrbijagasHuStorageCard({ today, balance }: { today: string; balance: BalanceRow[] }) {
+/** Whole days from the Banatski Dvor full-on day to today (at least 1). */
+const daysSinceBdFull = (today: string) =>
+  Math.max(
+    1,
+    Math.round(
+      (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${BD_ASSUMED_FULL_ON}T00:00:00Z`)) /
+        86_400_000,
+    ),
+  );
+
+function SrbijagasHuStorageCard({ today }: { today: string }) {
   const { rows, isLoading, error } = useHuStorage(today, loadSessionNominations, "session");
-  const bd = useMemo(() => bdStock(balance, BANATSKI_DVOR_CAPACITY_MCM), [balance]);
+  // Banatski Dvor stock counts every day since it was assumed full, whatever the sidebar's
+  // "Past days" range: same model and settings, its own (cached) longer window.
+  const { balance: bdBalance } = useDashboardData({
+    pastDays: daysSinceBdFull(today),
+    futureDays: 0,
+  });
+  const bd = useMemo(() => bdStock(bdBalance, BANATSKI_DVOR_CAPACITY_MCM), [bdBalance]);
   return (
     <section className="rounded-lg border bg-card p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
       <div className="mb-3 flex flex-wrap items-center gap-2">
