@@ -418,6 +418,79 @@ export function d1CheckSentence(c: D1Check | null): string | null {
   );
 }
 
+/** D+1 misses on cold vs milder gas days (temperature of the stored expectation). */
+export interface D1MissStats {
+  n: number;
+  /** Mean of actual − expected, mcm/d. */
+  meanError: number;
+  /** Mean absolute miss, mcm/d. */
+  mae: number;
+}
+
+export interface D1TempAccuracy {
+  days: number;
+  coldMaxC: number;
+  cold: D1MissStats | null;
+  mild: D1MissStats | null;
+}
+
+const missStats = (errors: number[]): D1MissStats | null =>
+  errors.length
+    ? {
+        n: errors.length,
+        meanError: errors.reduce((a, b) => a + b, 0) / errors.length,
+        mae: errors.reduce((a, b) => a + Math.abs(b), 0) / errors.length,
+      }
+    : null;
+
+/**
+ * Daily accuracy of the stored D+1 expectations, split into cold days (expectation made at
+ * ≤ coldMaxC) and milder days. The demand model is fitted on monthly data, so this is the only
+ * check of how it behaves day by day in a cold spell. A miss mixes demand-model error with
+ * unpublished Banatski Dvor storage action, which the expectation assumes is zero.
+ */
+export function d1AccuracyByTemp(
+  stored: { forecast_for: string; net_mcm: number; temperature_c: number | null }[],
+  actualNet: (day: string) => number | null,
+  opts: { coldMaxC?: number; days?: number } = {},
+): D1TempAccuracy {
+  const coldMaxC = opts.coldMaxC ?? 0;
+  const cold: number[] = [];
+  const mild: number[] = [];
+  for (const s of stored) {
+    if (s.temperature_c === null || !Number.isFinite(s.net_mcm)) continue;
+    const a = actualNet(s.forecast_for);
+    if (a === null || !Number.isFinite(a)) continue;
+    (s.temperature_c <= coldMaxC ? cold : mild).push(a - s.net_mcm);
+  }
+  return {
+    days: opts.days ?? stored.length,
+    coldMaxC,
+    cold: missStats(cold),
+    mild: missStats(mild),
+  };
+}
+
+/** One summary line; null until there are at least 2 checked cold days. */
+export function d1AccuracySentence(acc: D1TempAccuracy, minCold = 2): string | null {
+  const c = acc.cold;
+  if (!c || c.n < minCold) return null;
+  const signed = (v: number) => `${v >= 0 ? "+" : "−"}${f1(Math.abs(v))}`;
+  let text =
+    `D+1 accuracy, last ${acc.days} days: on cold days (≤${acc.coldMaxC.toFixed(0)} °C, n=${c.n}) ` +
+    `actual net into Serbia was ${signed(c.meanError)} mcm/d vs expected on average ` +
+    `(mean miss ${f1(c.mae)})`;
+  if (acc.mild)
+    text +=
+      `; milder days (n=${acc.mild.n}) ${signed(acc.mild.meanError)} ` +
+      `(mean miss ${f1(acc.mild.mae)})`;
+  text += ".";
+  if (c.meanError <= -1)
+    text +=
+      " A persistent shortfall on cold days means model demand runs high or Banatski Dvor is covering it.";
+  return text;
+}
+
 export const ALERT_THRESHOLDS = {
   /** flow ÷ technical at a Serbian border point. */
   utilHigh: 0.95,
