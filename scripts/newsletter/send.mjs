@@ -59,6 +59,7 @@ const FALLBACK_SECTIONS = [
   { id: "balance", title: "Serbian demand, temperature and supply" },
   { id: "capacity", title: "Capacity and bookings" },
   { id: "storage", title: "Gas storage" },
+  { id: "gas-to-power", title: "Gas-to-power" },
 ];
 const SENT_ARTIFACT = (day) => `gas-newsletter-sent-${day}`;
 
