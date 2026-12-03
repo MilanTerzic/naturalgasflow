@@ -35,6 +35,7 @@ const TABS = [
   { to: "/arbitrage", label: "HU ↔ BG Arbitrage" },
   { to: "/model", label: "Model & Assumptions" },
   { to: "/health", label: "Data health" },
+  { to: "/academy", label: "Gas Academy" },
 ] as const;
 
 function DashLayout() {
