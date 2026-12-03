@@ -129,3 +129,26 @@ export function gasToPowerAhead(
   );
   return [todayRow, forecast];
 }
+
+/**
+ * Demand-model inputs from the ENTSO-E series: actual burn for complete days before today, and
+ * the estimate/forecast for today and tomorrow (mcm/d).
+ */
+export function powerBurnInputs(
+  today: string,
+  generationByDate: Record<string, number>,
+  coverageByDate: Record<string, DayCoverage>,
+): {
+  powerBurnByDate: Record<string, number>;
+  powerBurnAhead: Record<string, number | null>;
+} {
+  const powerBurnByDate: Record<string, number> = {};
+  for (const [date, gwh] of Object.entries(generationByDate)) {
+    if (date < today && Number.isFinite(gwh)) powerBurnByDate[date] = gasBurnMcm(gwh);
+  }
+  const powerBurnAhead: Record<string, number | null> = {};
+  for (const r of gasToPowerAhead(today, generationByDate, coverageByDate)) {
+    powerBurnAhead[r.date] = r.gasBurnMcm;
+  }
+  return { powerBurnByDate, powerBurnAhead };
+}

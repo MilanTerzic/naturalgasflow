@@ -30,6 +30,7 @@ import { fetchEntsoeGasGeneration } from "@/lib/data/historical.functions";
 import {
   gasToPowerAhead,
   gasToPowerRows,
+  powerBurnInputs,
   recentMean,
   type GasToPowerAhead,
   type GasToPowerRow,
@@ -50,9 +51,11 @@ import {
   CONVERSION_MCM_TO_MWH,
   DOMESTIC_PRODUCTION_MCM,
   PALETTE,
+  DEFAULT_DEMAND_MODEL,
   DEMAND_MODEL_DEFAULT_SHIFT,
+  type DemandModel,
 } from "@/lib/gas/config";
-import { buildBalance, dateRangeIso } from "@/lib/gas/demand";
+import { buildBalance, buildModelBalance, dateRangeIso } from "@/lib/gas/demand";
 import { splitHungaryEntry } from "@/lib/gas/met-nominations";
 import {
   SIGNAL_THRESHOLD,
@@ -651,22 +654,35 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     () => gasToPowerAhead(today, g2pQ.data?.data ?? {}, g2pQ.data?.coverage ?? {}),
     [g2pQ.data, today],
   );
+  // Same model and settings as the dashboard default (DEFAULT_DEMAND_MODEL).
+  const powerInputs = useMemo(
+    () => powerBurnInputs(today, g2pQ.data?.data ?? {}, g2pQ.data?.coverage ?? {}),
+    [g2pQ.data, today],
+  );
+  const balanceFor = (demandModel: DemandModel) =>
+    buildModelBalance({
+      dates,
+      todayIso: today,
+      flows: allocQ.data?.data ?? [],
+      temps,
+      demandModel,
+      usePolynomial: true,
+      curveShift: DEMAND_MODEL_DEFAULT_SHIFT[demandModel],
+      curveDistortion: 1,
+      bihShare: BIH_SHARE,
+      domesticProduction: DOMESTIC_PRODUCTION_MCM,
+      ...powerInputs,
+    });
   const balance = useMemo(
-    () =>
-      buildBalance({
-        dates,
-        todayIso: today,
-        flows: allocQ.data?.data ?? [],
-        temps,
-        demandModel: "hdd",
-        usePolynomial: true,
-        curveShift: DEMAND_MODEL_DEFAULT_SHIFT.hdd,
-        curveDistortion: 1,
-        bihShare: BIH_SHARE,
-        domesticProduction: DOMESTIC_PRODUCTION_MCM,
-      }),
+    () => balanceFor(DEFAULT_DEMAND_MODEL),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [dates, today, allocQ.data, tempsQ.data],
+    [dates, today, allocQ.data, tempsQ.data, powerInputs],
+  );
+  // Comparison only: demand with the ENTSO-E gas-to-power burn in place of the fixed average.
+  const balanceWithPower = useMemo(
+    () => (DEFAULT_DEMAND_MODEL === "hdd_power" ? balance : balanceFor("hdd_power")),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [balance, powerInputs],
   );
 
   const flowPick = useMemo(() => pickFlowDay(flows, today), [flows, today]);
@@ -878,7 +894,18 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     net,
     points,
     deliveryDay,
-    demandD1: d1 && ok(d1Temp) ? { demand: d1.demand_mcm, temperature: d1Temp } : null,
+    demandD1:
+      d1 && ok(d1Temp)
+        ? {
+            demand: d1.demand_mcm,
+            temperature: d1Temp,
+            withPower:
+              DEFAULT_DEMAND_MODEL === "hdd_power"
+                ? null
+                : (balanceWithPower.find((b) => b.date === deliveryDay)?.demand_mcm ?? null),
+            powerBurn: powerInputs.powerBurnAhead[deliveryDay] ?? null,
+          }
+        : null,
     today,
     priceDays,
     storageRs: storageRs ?? storageEu,

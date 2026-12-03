@@ -225,9 +225,7 @@ test("D+1 expectation: net from weather demand, BG route from RBP booking at KKD
 });
 
 test("d1AccuracyByTemp splits misses into cold and milder days", async () => {
-  const { d1AccuracyByTemp, d1AccuracySentence } = await import(
-    "../src/lib/newsletter/compute.ts"
-  );
+  const { d1AccuracyByTemp, d1AccuracySentence } = await import("../src/lib/newsletter/compute.ts");
   const stored = [
     { forecast_for: "2026-12-01", net_mcm: 16, temperature_c: -3 },
     { forecast_for: "2026-12-02", net_mcm: 17, temperature_c: -4 },
@@ -251,13 +249,30 @@ test("d1AccuracyByTemp splits misses into cold and milder days", async () => {
 });
 
 test("d1AccuracySentence stays quiet with fewer than 2 cold days", async () => {
-  const { d1AccuracyByTemp, d1AccuracySentence } = await import(
-    "../src/lib/newsletter/compute.ts"
-  );
+  const { d1AccuracyByTemp, d1AccuracySentence } = await import("../src/lib/newsletter/compute.ts");
   const acc = d1AccuracyByTemp(
     [{ forecast_for: "2026-12-01", net_mcm: 16, temperature_c: -3 }],
     () => 15,
   );
   assert.equal(d1AccuracySentence(acc), null);
   assert.equal(d1AccuracySentence(d1AccuracyByTemp([], () => null)), null);
+});
+
+test("summary adds the gas-to-power demand comparison when given", () => {
+  const lines = summarySentences({
+    flowDay: null,
+    flowComplete: false,
+    net: { net: null, avg7: null, change: null },
+    points: [],
+    deliveryDay: "2026-12-04",
+    demandD1: { demand: 17.2, temperature: -2.8, withPower: 17.6, powerBurn: 0.86 },
+    today: "2026-12-03",
+    priceDays: [],
+    storageRs: null,
+  });
+  const line = lines.find((l) => l.startsWith("Serbian demand forecast"));
+  assert.match(
+    line,
+    /17\.2 mcm\/d at -2\.8 °C .*gas-to-power forecast \(0\.86 mcm\/d\).*fixed 0\.45: 17\.6 mcm\/d/,
+  );
 });

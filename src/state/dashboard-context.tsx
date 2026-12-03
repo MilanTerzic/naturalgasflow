@@ -8,7 +8,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { DEMAND_MODEL_DEFAULT_SHIFT, type DemandModel } from "@/lib/gas/config";
+import {
+  DEFAULT_DEMAND_MODEL,
+  DEMAND_MODEL_DEFAULT_SHIFT,
+  type DemandModel,
+} from "@/lib/gas/config";
 
 export type DataMode = "dummy" | "live";
 export type SaveState = "idle" | "loading" | "saving" | "saved" | "error";
@@ -50,9 +54,9 @@ interface PersistedScenario {
 }
 
 const DEFAULTS: PersistedScenario = {
-  demandModel: "hdd",
+  demandModel: DEFAULT_DEMAND_MODEL,
   usePolynomial: true,
-  curveShift: DEMAND_MODEL_DEFAULT_SHIFT.hdd,
+  curveShift: DEMAND_MODEL_DEFAULT_SHIFT[DEFAULT_DEMAND_MODEL],
   curveDistortion: 1,
   domesticProduction: 0.5,
   bihShare: 0.07,

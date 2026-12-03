@@ -5,6 +5,7 @@
 
 import { serbiaBalanceForRow } from "../region/serbia-balance";
 import { pointSource } from "../region/map-model";
+import { DEMAND_V2 } from "../gas/config";
 import type { BalanceRow, FlowPointName, FlowRow } from "../gas/types";
 import type { DailyBooking } from "../rbp/bookings";
 
@@ -249,7 +250,14 @@ export interface SummaryInput {
   net: NetIntoSerbia;
   points: PointRow[];
   deliveryDay: string;
-  demandD1: { demand: number | null; temperature: number | null } | null;
+  demandD1: {
+    demand: number | null;
+    temperature: number | null;
+    /** Comparison: demand with the ENTSO-E gas-to-power forecast in place of the fixed average. */
+    withPower?: number | null;
+    /** Gas-to-power burn forecast for the day, mcm/d. */
+    powerBurn?: number | null;
+  } | null;
   today: string;
   priceDays: PriceDayRow[];
   storageRs: StorageRow | null;
@@ -295,7 +303,10 @@ export function summarySentences(s: SummaryInput): string[] {
       `Serbian demand forecast for ${s.deliveryDay}: ${f1(s.demandD1.demand)} mcm/d` +
         (s.demandD1.temperature != null
           ? ` at ${f1(s.demandD1.temperature)} °C average temperature (Belgrade).`
-          : "."),
+          : ".") +
+        (s.demandD1.withPower != null && s.demandD1.powerBurn != null
+          ? ` With the gas-to-power forecast (${f2(s.demandD1.powerBurn)} mcm/d) in place of the model's fixed ${f2(DEMAND_V2.embeddedPowerBurnMcm)}: ${f1(s.demandD1.withPower)} mcm/d (comparison only).`
+          : ""),
     );
   }
   const dayText = (day: string, pick: (r: PriceDayRow) => PriceInputPoint | null) => {
@@ -504,7 +515,6 @@ export const ALERT_THRESHOLDS = {
   hubSpread: 5,
 } as const;
 
-
 export const shortPoint = (p: string) =>
   p.startsWith("Kireevo")
     ? "Kireevo"
@@ -525,7 +535,9 @@ export const shortPoint = (p: string) =>
  * and TSO, listing every point and direction (flow or reverse) that was booked. Days or TSOs
  * with no booking produce no line: an empty list means "nothing booked", not "unknown".
  */
-export function dailyBookingLines(bookings: DailyBooking[]): Array<{ tso: string; day: string; text: string }> {
+export function dailyBookingLines(
+  bookings: DailyBooking[],
+): Array<{ tso: string; day: string; text: string }> {
   const groups = new Map<string, DailyBooking[]>();
   for (const b of bookings) {
     const k = `${b.day}|${b.tso}`;

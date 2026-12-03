@@ -14,14 +14,19 @@ import {
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { DEMAND_HDD_MODEL, DEMAND_MODEL_DEFAULT_SHIFT, type DemandModel } from "@/lib/gas/config";
+import {
+  DEMAND_HDD_MODEL,
+  DEFAULT_DEMAND_MODEL,
+  DEMAND_MODEL_DEFAULT_SHIFT,
+  type DemandModel,
+} from "@/lib/gas/config";
 import { useDashboard } from "@/state/dashboard-context";
 import { cn } from "@/lib/utils";
 
 const ASSUMPTION_DEFAULTS = {
-  demandModel: "hdd" as DemandModel,
+  demandModel: DEFAULT_DEMAND_MODEL as DemandModel,
   usePolynomial: true,
-  curveShift: DEMAND_MODEL_DEFAULT_SHIFT.hdd,
+  curveShift: DEMAND_MODEL_DEFAULT_SHIFT[DEFAULT_DEMAND_MODEL],
   curveDistortion: 1,
   domesticProduction: 0.5,
   bihShare: 0.07,
@@ -101,15 +106,21 @@ function DashboardControls({ compact = false }: { compact?: boolean }) {
             className="grid grid-cols-3"
             aria-label="Demand model"
           >
-            <ToggleGroupItem value="hdd" className="text-xs">Fitted (HDD)</ToggleGroupItem>
-            <ToggleGroupItem value="hdd_power" className="text-xs">HDD + power</ToggleGroupItem>
-            <ToggleGroupItem value="cubic" className="text-xs">Previous curve</ToggleGroupItem>
+            <ToggleGroupItem value="hdd" className="text-xs">
+              Fitted (HDD)
+            </ToggleGroupItem>
+            <ToggleGroupItem value="hdd_power" className="text-xs">
+              HDD + power
+            </ToggleGroupItem>
+            <ToggleGroupItem value="cubic" className="text-xs">
+              Previous curve
+            </ToggleGroupItem>
           </ToggleGroup>
           <p className="text-[11px] leading-snug text-muted-foreground">
             {s.demandModel === "hdd"
               ? `Fitted on Eurostat consumption ${DEMAND_HDD_MODEL.calibratedOn}; monthly error ${DEMAND_HDD_MODEL.backtest.mape}% in a walk-forward test (previous curve ${DEMAND_HDD_MODEL.backtest.previousMape}%).`
               : s.demandModel === "hdd_power"
-                ? "Experimental: the fitted curve with its average gas-to-power burn replaced by the recent ENTSO-E burn, plus a fading correction from recent clean days (Oct 1 to Dec 15, storage assumed idle). Not backtested yet; compare with the fitted model before relying on it."
+                ? "Experimental: the fitted curve with its average gas-to-power burn replaced by the ENTSO-E burn (actual for past days, the Gas-to-power estimate for today and forecast for tomorrow, held after that), plus a fading correction from recent clean days (Oct 1 to Dec 15, storage assumed idle). Not backtested yet; compare with the fitted model before relying on it."
                 : "The dashboard's previous cubic on the 2-day mean temperature, with its +1 mcm/day shift."}{" "}
             Switching sets the curve shift that model is meant to run with.
           </p>
@@ -195,7 +206,6 @@ function saveLabel(state: ReturnType<typeof useDashboard>["saveState"]) {
       return "Scenario settings are local to this browser";
   }
 }
-
 
 function DataViewSection() {
   const s = useDashboard();

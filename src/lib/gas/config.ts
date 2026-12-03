@@ -27,7 +27,13 @@ export const DEMAND_HDD_MODEL = {
   perHddMcm: 0.6265,
   calibratedOn: "2019-01 to 2026-09",
   /** Walk-forward error 2021-01 to 2026-09 (each month predicted from earlier months only). */
-  backtest: { mape: 9.5, heatingMape: 8.5, summerMape: 10.5, previousMape: 11.5, previousHeatingMape: 12.7 },
+  backtest: {
+    mape: 9.5,
+    heatingMape: 8.5,
+    summerMape: 10.5,
+    previousMape: 11.5,
+    previousHeatingMape: 12.7,
+  },
 } as const;
 
 /**
@@ -37,7 +43,16 @@ export const DEMAND_HDD_MODEL = {
  */
 export type DemandModel = "hdd" | "cubic" | "hdd_power";
 /** Curve shift each model is meant to run with (the cubic ran with +1 mcm/d). */
-export const DEMAND_MODEL_DEFAULT_SHIFT: Record<DemandModel, number> = { hdd: 0, cubic: 1, hdd_power: 0 };
+/**
+ * Demand model used by default on the dashboard and always in the newsletter, so both show
+ * the same forecast. Switch here to move both.
+ */
+export const DEFAULT_DEMAND_MODEL: DemandModel = "hdd";
+export const DEMAND_MODEL_DEFAULT_SHIFT: Record<DemandModel, number> = {
+  hdd: 0,
+  cubic: 1,
+  hdd_power: 0,
+};
 
 /**
  * Settings of the "hdd_power" demand model. None of these is fitted yet: the embedded burn is
