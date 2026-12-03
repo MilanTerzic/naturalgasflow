@@ -96,21 +96,23 @@ export function arbitrageWatch(input: {
   const baseResults = base ? resultsFor(base, input.fx) : [];
   for (const r of input.today) {
     if (!r.route.destination || r.netMargin === null || r.status === "UNAVAILABLE") continue;
+    // A margin built on a price still trading (BGH running VWAP) can flip before the close.
+    const prov = r.provisional ? " (price not final yet)" : "";
     if (r.netMargin >= SIGNAL_THRESHOLD) continue; // already an "Arbitrage open" alert
     const then = baseResults.find((b) => b.route.id === r.route.id)?.netMargin ?? null;
     const move = then === null ? null : r.netMargin - then;
     if (move !== null && move >= MOMENTUM_MOVE)
       out.push({
         level: "watch",
-        text: `${r.route.short} closing in: net ${sg(r.netMargin)} €/MWh for ${day}, ${sg(move)} vs ${base!.date}.`,
+        text: `${r.route.short} closing in: net ${sg(r.netMargin)} €/MWh for ${day}, ${sg(move)} vs ${base!.date}${prov}.`,
       });
     else if (r.netMargin > -NEAR_BREAKEVEN)
       out.push({
         level: "watch",
         text:
           r.netMargin > 0
-            ? `${r.route.short} marginally open: net ${sg(r.netMargin)} €/MWh for ${day}, below the €${SIGNAL_THRESHOLD}/MWh signal threshold.`
-            : `${r.route.short} near break-even: net ${sg(r.netMargin)} €/MWh for ${day}.`,
+            ? `${r.route.short} marginally open: net ${sg(r.netMargin)} €/MWh for ${day}, below the €${SIGNAL_THRESHOLD}/MWh signal threshold${prov}.`
+            : `${r.route.short} near break-even: net ${sg(r.netMargin)} €/MWh for ${day}${prov}.`,
       });
   }
 
