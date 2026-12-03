@@ -66,6 +66,8 @@ import {
 import {
   addDaysISO,
   buildAlerts,
+  d1AccuracyByTemp,
+  d1AccuracySentence,
   d1Check,
   d1CheckSentence,
   d1Expectation,
@@ -454,7 +456,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     queryKey: ["nl-d1-forecasts", today],
     queryFn: () =>
       listNewsletterD1Forecasts({
-        data: { token, from: addDaysISO(today, -7), to: addDaysISO(today, -1) },
+        data: { token, from: addDaysISO(today, -PAST_DAYS), to: addDaysISO(today, -1) },
       }),
   });
 
@@ -802,6 +804,16 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     net.net,
   );
   const checkLine = d1CheckSentence(check);
+  // Day-by-day accuracy split by temperature: the demand model is fitted on monthly data,
+  // so cold spells are where it can drift.
+  const accuracyLine = d1AccuracySentence(
+    d1AccuracyByTemp(
+      d1sQ.data?.rows ?? [],
+      (day) => (day <= (flowDay ?? "") ? netIntoSerbia(flows, balance, day).net : null),
+      { coldMaxC: 0, days: PAST_DAYS },
+    ),
+  );
+  const checkLines = [checkLine, accuracyLine].filter((l): l is string => !!l);
   // Early warnings on top of the day-ahead threshold: cheapest route into Serbia switching,
   // transit routes closing in or near break-even, and the 7-day window outlook.
   const arbWatch = arbitrageWatch({
@@ -846,12 +858,10 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     ? (() => {
         const at = baseSummary.findIndex((l) => l.startsWith("Serbian demand forecast"));
         const out = [...baseSummary];
-        out.splice(at >= 0 ? at + 1 : out.length, 0, d1Line, ...(checkLine ? [checkLine] : []));
+        out.splice(at >= 0 ? at + 1 : out.length, 0, d1Line, ...checkLines);
         return out;
       })()
-    : checkLine
-      ? [...baseSummary, checkLine]
-      : baseSummary;
+    : [...baseSummary, ...checkLines];
   // Arbitrage lines follow the day-ahead price line.
   const summary = (() => {
     if (!arbLines.length) return withD1;

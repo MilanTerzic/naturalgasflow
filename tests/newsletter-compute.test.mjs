@@ -223,3 +223,41 @@ test("D+1 expectation: net from weather demand, BG route from RBP booking at KKD
   assert.equal(noTemp.net, null);
   assert.equal(d1Sentence(noTemp, 0.5), null);
 });
+
+test("d1AccuracyByTemp splits misses into cold and milder days", async () => {
+  const { d1AccuracyByTemp, d1AccuracySentence } = await import(
+    "../src/lib/newsletter/compute.ts"
+  );
+  const stored = [
+    { forecast_for: "2026-12-01", net_mcm: 16, temperature_c: -3 },
+    { forecast_for: "2026-12-02", net_mcm: 17, temperature_c: -4 },
+    { forecast_for: "2026-11-25", net_mcm: 12, temperature_c: 6 },
+    { forecast_for: "2026-11-26", net_mcm: 12, temperature_c: null },
+    { forecast_for: "2026-11-27", net_mcm: 12, temperature_c: 5 },
+  ];
+  const actual = { "2026-12-01": 12, "2026-12-02": 12, "2026-11-25": 12.5, "2026-11-26": 1 };
+  const acc = d1AccuracyByTemp(stored, (d) => actual[d] ?? null, { days: 14 });
+  assert.equal(acc.cold.n, 2);
+  assert.equal(acc.cold.meanError, -4.5);
+  assert.equal(acc.cold.mae, 4.5);
+  // No temperature and no actual flow are both skipped.
+  assert.equal(acc.mild.n, 1);
+  assert.equal(acc.mild.meanError, 0.5);
+  const s = d1AccuracySentence(acc);
+  assert.match(s, /cold days \(≤0 °C, n=2\)/);
+  assert.match(s, /−4\.5 mcm\/d vs expected/);
+  assert.match(s, /milder days \(n=1\) \+0\.5/);
+  assert.match(s, /model demand runs high or Banatski Dvor/);
+});
+
+test("d1AccuracySentence stays quiet with fewer than 2 cold days", async () => {
+  const { d1AccuracyByTemp, d1AccuracySentence } = await import(
+    "../src/lib/newsletter/compute.ts"
+  );
+  const acc = d1AccuracyByTemp(
+    [{ forecast_for: "2026-12-01", net_mcm: 16, temperature_c: -3 }],
+    () => 15,
+  );
+  assert.equal(d1AccuracySentence(acc), null);
+  assert.equal(d1AccuracySentence(d1AccuracyByTemp([], () => null)), null);
+});
