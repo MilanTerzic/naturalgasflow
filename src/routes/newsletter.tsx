@@ -6,6 +6,7 @@ import {
   Area,
   Bar,
   CartesianGrid,
+  Cell,
   ComposedChart,
   Legend,
   Line,
@@ -26,7 +27,13 @@ import { fetchTariffFx } from "@/lib/data/fx.functions";
 import { fetchAgsiStorage } from "@/lib/data/agsi.functions";
 import { fetchEntsogAllocations, fetchEntsogFlows } from "@/lib/data/entsog.functions";
 import { fetchEntsoeGasGeneration } from "@/lib/data/historical.functions";
-import { gasToPowerRows, recentMean, type GasToPowerRow } from "@/lib/gas/gas-to-power";
+import {
+  gasToPowerAhead,
+  gasToPowerRows,
+  recentMean,
+  type GasToPowerAhead,
+  type GasToPowerRow,
+} from "@/lib/gas/gas-to-power";
 import { BD_ASSUMED_FULL_ON, GAS_TO_POWER_EFFICIENCY } from "@/lib/gas/config";
 import { bdStock } from "@/lib/gas/banatski-dvor";
 import {
@@ -597,7 +604,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     queryFn: () =>
       deadline(
         fetchEntsoeGasGeneration({
-          data: { fromISO: addDaysISO(today, -G2P_DAYS), toISO: addDaysISO(today, -1) },
+          data: { fromISO: addDaysISO(today, -G2P_DAYS), toISO: today },
         }),
         2 * MIN,
         "ENTSO-E gas generation",
@@ -638,6 +645,10 @@ function Newsletter({ today, token }: { today: string; token: string }) {
         today,
         g2pQ.data?.data ?? {},
       ),
+    [g2pQ.data, today],
+  );
+  const g2pAhead = useMemo(
+    () => gasToPowerAhead(today, g2pQ.data?.data ?? {}, g2pQ.data?.coverage ?? {}),
     [g2pQ.data, today],
   );
   const balance = useMemo(
@@ -1032,7 +1043,10 @@ function Newsletter({ today, token }: { today: string; token: string }) {
         provisional: r.b ? !r.b.final : false,
       })),
     storage: headlineStorage
-      ? { label: storageRs ? "Serbian storage" : "EU storage", changeWeek: headlineStorage.changeWeek }
+      ? {
+          label: storageRs ? "Serbian storage" : "EU storage",
+          changeWeek: headlineStorage.changeWeek,
+        }
       : null,
     highAlerts: alerts.filter((a) => a.level === "high").length,
   });
@@ -1138,7 +1152,9 @@ function Newsletter({ today, token }: { today: string; token: string }) {
         subtitle={`Hungary: Srbijagas total stock vs start of series, daily and cumulative withdrawal (ENTSOG allocation at Kiskundorozsma, HU→RS) · Serbia: Banatski Dvor estimated from its ${BANATSKI_DVOR_CAPACITY_MCM} mcm working capacity, assumed full on ${BD_ASSUMED_FULL_ON}, minus inferred withdrawals (deficit > 1 mcm/d, max 5 mcm/d; no daily data published)`}
       >
         {huStorage.error && <Unavailable>{huStorage.error}</Unavailable>}
-        {huStorage.rows.length > 0 && <HuStoragePanel rows={huStorage.rows} height={240} bd={bdEst} />}
+        {huStorage.rows.length > 0 && (
+          <HuStoragePanel rows={huStorage.rows} height={240} bd={bdEst} />
+        )}
       </Section>
 
       <Section
@@ -1468,7 +1484,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       <Section
         shot="gas-to-power"
         title="Gas-to-power"
-        subtitle={`Estimated gas burn of Serbian gas-fired plants, mcm/d, last ${G2P_DAYS} complete days · ENTSO-E actual generation (Fossil Gas) at ${Math.round(GAS_TO_POWER_EFFICIENCY * 100)}% efficiency · already inside modelled demand, shown alongside it, not added`}
+        subtitle={`Estimated gas burn of Serbian gas-fired plants, mcm/d, last ${G2P_DAYS} complete days, today (estimate) and tomorrow (forecast) · ENTSO-E actual generation (Fossil Gas) at ${Math.round(GAS_TO_POWER_EFFICIENCY * 100)}% efficiency · already inside modelled demand, shown alongside it, not added`}
       >
         {g2pQ.isError || g2pQ.data?.error ? (
           <Unavailable>
@@ -1476,7 +1492,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
             {g2pQ.data?.error ? ` (${g2pQ.data.error})` : ""}.
           </Unavailable>
         ) : (
-          <GasToPowerBlock rows={g2pRows} balance={balance} />
+          <GasToPowerBlock rows={g2pRows} ahead={g2pAhead} balance={balance} />
         )}
       </Section>
 
@@ -1979,7 +1995,8 @@ function DailyBookingsTable({
     return i < 0 ? BOOKING_POINT_ORDER.length : i;
   };
   const rows = [...lines.values()].sort(
-    (a, b) => rank(a) - rank(b) || Number(a.reverse) - Number(b.reverse) || a.key.localeCompare(b.key),
+    (a, b) =>
+      rank(a) - rank(b) || Number(a.reverse) - Number(b.reverse) || a.key.localeCompare(b.key),
   );
   const cell = new Map(bookings.map((b) => [`${b.tso}|${b.point}|${b.direction}|${b.day}`, b.mcm]));
   const value = (l: Line, d: string) => cell.get(`${l.key}|${d}`) ?? null;
@@ -2317,8 +2334,16 @@ function ForecastTable({
 }
 
 /** §13: daily gas burn bars with a 7-day average line, and the latest week against demand. */
-function GasToPowerBlock({ rows, balance }: { rows: GasToPowerRow[]; balance: BalanceRows }) {
-  const data = rows.map((r, i) => {
+function GasToPowerBlock({
+  rows,
+  ahead,
+  balance,
+}: {
+  rows: GasToPowerRow[];
+  ahead: GasToPowerAhead[];
+  balance: BalanceRows;
+}) {
+  const history = rows.map((r, i) => {
     const span = rows
       .slice(Math.max(0, i - 6), i + 1)
       .map((x) => x.gasBurnMcm)
@@ -2327,12 +2352,27 @@ function GasToPowerBlock({ rows, balance }: { rows: GasToPowerRow[]; balance: Ba
       date: r.date,
       burn: r.gasBurnMcm,
       avg7: span.length >= 4 ? span.reduce((a, b) => a + b, 0) / span.length : null,
+      opacity: 1,
     };
   });
+  const data = [
+    ...history,
+    ...ahead.map((r) => ({
+      date: r.date,
+      burn: r.gasBurnMcm,
+      avg7: null,
+      opacity: r.kind === "forecast" ? 0.3 : 0.6,
+    })),
+  ];
   const week = recentMean(rows, 7);
   const prevWeek = recentMean(rows.slice(0, -7), 7);
   const last = [...rows].reverse().find((r) => ok(r.gasBurnMcm)) ?? null;
-  const lastWeekDays = new Set(rows.slice(-7).filter((r) => ok(r.gasBurnMcm)).map((r) => r.date));
+  const lastWeekDays = new Set(
+    rows
+      .slice(-7)
+      .filter((r) => ok(r.gasBurnMcm))
+      .map((r) => r.date),
+  );
   const demandWeek = balance
     .filter((b) => lastWeekDays.has(b.date) && ok(b.demand_mcm))
     .map((b) => b.demand_mcm as number);
@@ -2354,7 +2394,11 @@ function GasToPowerBlock({ rows, balance }: { rows: GasToPowerRow[]; balance: Ba
               name="Gas burn (est.)"
               fill={PALETTE.production}
               isAnimationActive={false}
-            />
+            >
+              {data.map((d) => (
+                <Cell key={d.date} fillOpacity={d.opacity} />
+              ))}
+            </Bar>
             <Line
               dataKey="avg7"
               name="7-day average"
@@ -2366,7 +2410,21 @@ function GasToPowerBlock({ rows, balance }: { rows: GasToPowerRow[]; balance: Ba
           </ComposedChart>
         </ResponsiveContainer>
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-2 text-[13px] sm:grid-cols-4">
+      <div className="mt-3 grid grid-cols-2 gap-2 text-[13px]">
+        {ahead.map((r) => (
+          <G2pStat
+            key={r.date}
+            label={`${shortDay(r.date)} · ${r.kind}`}
+            value={r.gasBurnMcm == null ? "—" : `${n2(r.gasBurnMcm)} mcm/d`}
+            note={
+              r.generationGwh == null
+                ? r.basis
+                : `${r.generationGwh.toFixed(1)} GWh power · ${r.basis}`
+            }
+          />
+        ))}
+      </div>
+      <div className="mt-2 grid grid-cols-2 gap-2 text-[13px] sm:grid-cols-4">
         <G2pStat
           label={last ? `Latest (${shortDay(last.date)})` : "Latest"}
           value={last ? `${n2(last.gasBurnMcm)} mcm/d` : "—"}
@@ -2375,18 +2433,18 @@ function GasToPowerBlock({ rows, balance }: { rows: GasToPowerRow[]; balance: Ba
         <G2pStat
           label="Last 7 days"
           value={week ? `${n2(week.burnMcm)} mcm/d` : "—"}
-          note={week && prevWeek ? `${signed(week.burnMcm - prevWeek.burnMcm, 2)} vs week before` : ""}
+          note={
+            week && prevWeek ? `${signed(week.burnMcm - prevWeek.burnMcm, 2)} vs week before` : ""
+          }
         />
         <G2pStat
           label="Share of demand"
-          value={week && ok(demandAvg) && demandAvg > 0 ? pct((week.burnMcm / demandAvg) * 100) : "—"}
+          value={
+            week && ok(demandAvg) && demandAvg > 0 ? pct((week.burnMcm / demandAvg) * 100) : "—"
+          }
           note={ok(demandAvg) ? `of ${n1(demandAvg)} mcm/d modelled demand` : ""}
         />
-        <G2pStat
-          label="Days without data"
-          value={String(missing)}
-          note={`of ${rows.length}`}
-        />
+        <G2pStat label="Days without data" value={String(missing)} note={`of ${rows.length}`} />
       </div>
     </>
   );
