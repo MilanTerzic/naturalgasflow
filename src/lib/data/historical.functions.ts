@@ -4,6 +4,8 @@
 // - fetchEntsoeGasGeneration: ENTSO-E Transparency – actual generation per type (Fossil Gas = B04) for Serbia.
 import { createServerFn } from "@tanstack/react-start";
 import { fetchEntsogFlows } from "./entsog.functions";
+import { parseEntsoeXml, type ParsedGeneration } from "../gas/entsoe-generation";
+import type { DayCoverage } from "../gas/gas-to-power";
 
 export interface HistoricalFlowsArgs {
   from: string;
@@ -78,6 +80,8 @@ interface EntsoeArgs {
 }
 export interface EntsoeGenResult {
   data: Record<string, number>; // date YYYY-MM-DD -> GWh/day (fossil gas)
+  /** Published hours per day, used to estimate a day that is still filling. */
+  coverage: Record<string, DayCoverage>;
   error: string | null;
   fetchedAt: string;
   source: "entsoe";
@@ -102,57 +106,11 @@ function minIso(a: string, b: string): string {
   return a < b ? a : b;
 }
 
-// Very small XML extractor (workerd has no DOMParser). We only need
-// Period blocks with resolution + timeInterval/start + Point list.
-// Handles A03 (stepwise) curves where missing positions inherit the prior value.
-function parseEntsoeXml(xml: string): Record<string, number> {
-  const out: Record<string, number> = {};
-  const periodRegex = /<Period>([\s\S]*?)<\/Period>/g;
-  let pm: RegExpExecArray | null;
-  while ((pm = periodRegex.exec(xml)) !== null) {
-    const block = pm[1];
-    const resMatch = block.match(/<resolution>([^<]+)<\/resolution>/);
-    const startMatch = block.match(/<timeInterval>[\s\S]*?<start>([^<]+)<\/start>/);
-    const endMatch = block.match(/<timeInterval>[\s\S]*?<end>([^<]+)<\/end>/);
-    if (!resMatch || !startMatch || !endMatch) continue;
-    const resolution = resMatch[1].trim();
-    const start = new Date(startMatch[1].trim());
-    const end = new Date(endMatch[1].trim());
-    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) continue;
-    const minutesPerStep =
-      resolution === "PT15M" ? 15 :
-      resolution === "PT30M" ? 30 :
-      resolution === "PT60M" || resolution === "PT1H" ? 60 :
-      60;
-    const totalSteps = Math.round((end.getTime() - start.getTime()) / (minutesPerStep * 60_000));
-
-    // Collect sparse points into a position->value map.
-    const points = new Map<number, number>();
-    const pointRegex = /<Point>\s*<position>(\d+)<\/position>\s*<quantity>([\d.\-eE+]+)<\/quantity>\s*<\/Point>/g;
-    let qm: RegExpExecArray | null;
-    while ((qm = pointRegex.exec(block)) !== null) {
-      const pos = parseInt(qm[1], 10);
-      const mw = parseFloat(qm[2]);
-      if (Number.isFinite(mw)) points.set(pos, mw);
-    }
-    if (points.size === 0 || totalSteps <= 0) continue;
-
-    // Forward-fill: ENTSO-E A03 curveType repeats prior value until next position.
-    let last = points.get(1) ?? 0;
-    for (let pos = 1; pos <= totalSteps; pos++) {
-      if (points.has(pos)) last = points.get(pos) as number;
-      const ts = new Date(start.getTime() + (pos - 1) * minutesPerStep * 60_000);
-      const dateKey = ts.toISOString().slice(0, 10);
-      const mwh = last * (minutesPerStep / 60);
-      out[dateKey] = (out[dateKey] ?? 0) + mwh;
-    }
-  }
-  // Convert MWh -> GWh
-  for (const k of Object.keys(out)) out[k] = +(out[k] / 1000).toFixed(3);
-  return out;
-}
-
-async function fetchEntsoeChunk(token: string, fromISO: string, toISO: string): Promise<Record<string, number>> {
+async function fetchEntsoeChunk(
+  token: string,
+  fromISO: string,
+  toISO: string,
+): Promise<ParsedGeneration> {
   const params = new URLSearchParams({
     securityToken: token,
     documentType: "A75",
@@ -168,7 +126,7 @@ async function fetchEntsoeChunk(token: string, fromISO: string, toISO: string): 
   const text = await res.text();
   if (!res.ok) {
     // ENTSO-E returns Acknowledgement_MarketDocument with reason on no-data; treat as empty
-    if (/No matching data found/i.test(text)) return {};
+    if (/No matching data found/i.test(text)) return { data: {}, coverage: {} };
     throw new Error(`ENTSO-E HTTP ${res.status}`);
   }
   return parseEntsoeXml(text);
@@ -181,13 +139,14 @@ export const fetchEntsoeGasGeneration = createServerFn({ method: "POST" })
     if (!token) {
       return {
         data: {},
+        coverage: {},
         error: "ENTSOE_API_TOKEN not configured",
         fetchedAt: new Date().toISOString(),
         source: "entsoe",
       };
     }
     try {
-      const merged: Record<string, number> = {};
+      const merged: ParsedGeneration = { data: {}, coverage: {} };
       // Chunk by 1-year windows (API limit).
       let chunkStart = data.fromISO;
       while (chunkStart <= data.toISO) {
@@ -196,17 +155,19 @@ export const fetchEntsoeGasGeneration = createServerFn({ method: "POST" })
         // strictly inside the 1-year limit.
         const chunkEnd = minIso(addDaysIso(chunkStart, 364), data.toISO);
         const part = await fetchEntsoeChunk(token, chunkStart, chunkEnd);
-        Object.assign(merged, part);
+        Object.assign(merged.data, part.data);
+        Object.assign(merged.coverage, part.coverage);
         if (chunkEnd === data.toISO) break;
         // advance 1 day past chunkEnd
         const next = new Date(`${chunkEnd}T00:00:00Z`);
         next.setUTCDate(next.getUTCDate() + 1);
         chunkStart = next.toISOString().slice(0, 10);
       }
-      return { data: merged, error: null, fetchedAt: new Date().toISOString(), source: "entsoe" };
+      return { ...merged, error: null, fetchedAt: new Date().toISOString(), source: "entsoe" };
     } catch (err) {
       return {
         data: {},
+        coverage: {},
         error: err instanceof Error ? err.message : "Unknown ENTSO-E error",
         fetchedAt: new Date().toISOString(),
         source: "entsoe",
