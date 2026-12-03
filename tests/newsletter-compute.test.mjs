@@ -200,7 +200,7 @@ test("D+1 expectation: net from weather demand, BG route from RBP booking at KKD
   assert.ok(Math.abs(e.bgImplied - 8.1) < 1e-9);
   assert.match(
     d1Sentence(e, 0.5),
-    /net into Serbia ≈ 10\.6 mcm\/d.*booked on RBP: 2\.50 .*MET nominated 1\.00.*≈ 8\.1/,
+    /Import need for 2026-11-26: ≈ 10\.6 mcm\/d .*not deducted.*booked on RBP: 2\.50 .*MET nominated 1\.00.*≈ 8\.1 mcm\/d for the Bulgarian route/,
   );
   const noRbp = d1Expectation({
     day: "x",
@@ -275,4 +275,39 @@ test("summary adds the gas-to-power demand comparison when given", () => {
     line,
     /17\.2 mcm\/d at -2\.8 °C .*gas-to-power forecast \(0\.86 mcm\/d\).*fixed 0\.45: 17\.6 mcm\/d/,
   );
+});
+
+test("D+1 import need deducts the recent Banatski Dvor withdrawal, capped by stock", async () => {
+  const { d1Expectation, d1Sentence, bdD1Withdrawal } =
+    await import("../src/lib/newsletter/compute.ts");
+  const row = (date, w, extra = {}) => ({
+    date,
+    is_forecast: false,
+    balance_available: true,
+    storage_withdrawal_mcm: w,
+    ...extra,
+  });
+  const rows = [
+    row("2026-11-29", 9),
+    row("2026-11-30", 1),
+    row("2026-12-01", 2),
+    row("2026-12-02", 3),
+    row("2026-12-03", 4, { balance_available: false }),
+    row("2026-12-04", 5, { is_forecast: true }),
+  ];
+  assert.deepEqual(bdD1Withdrawal(rows, "2026-12-03", 100, 5), { mcm: 2, days: 3 });
+  assert.equal(bdD1Withdrawal(rows, "2026-12-03", 1.5, 5).mcm, 1.5);
+  assert.deepEqual(bdD1Withdrawal([], "2026-12-03", 100, 5), { mcm: null, days: 0 });
+  const e = d1Expectation({
+    day: "2026-12-04",
+    demand: 17.2,
+    temperature: -2.8,
+    domestic: 0.5,
+    bdWithdrawal: 2,
+    bdDays: 3,
+    kkdBooked: 3.87,
+    metNominated: null,
+  });
+  assert.ok(Math.abs(e.net - 14.7) < 1e-9);
+  assert.match(d1Sentence(e, 0.5), /demand 17\.2 − 0\.5 domestic production − 2\.0 Banatski Dvor/);
 });

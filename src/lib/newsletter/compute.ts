@@ -344,7 +344,9 @@ export interface D1Expectation {
   day: string;
   demand: number | null;
   temperature: number | null;
-  /** Expected net into Serbia: demand − domestic production, no Banatski Dvor storage action. */
+  /** Expected Banatski Dvor withdrawal, mcm/d (null = no recent complete balance to go on). */
+  bdWithdrawal: number | null;
+  /** Expected import need = demand − domestic production − Banatski Dvor withdrawal. */
   net: number | null;
   /** Firm capacity allocated on RBP at Kiskundorozsma HU→RS for the day, mcm/d. */
   kkdBooked: number | null;
@@ -352,6 +354,34 @@ export interface D1Expectation {
   metNominated: number | null;
   /** net − KKD booked: what the Bulgarian route (Kireevo net + Kalotina) has to bring. */
   bgImplied: number | null;
+  /** Days behind the Banatski Dvor figure. */
+  bdDays: number;
+}
+
+/**
+ * Banatski Dvor withdrawal expected for D+1: the mean of the last `days` complete balance days
+ * before today (supply-gap rule), capped by the cap and by the estimated stock left.
+ */
+export function bdD1Withdrawal(
+  rows: {
+    date: string;
+    is_forecast: boolean;
+    balance_available?: boolean;
+    storage_withdrawal_mcm: number;
+  }[],
+  today: string,
+  stockLeft: number | null,
+  cap: number,
+  days = 3,
+): { mcm: number | null; days: number } {
+  const recent = rows
+    .filter((r) => r.date < today && !r.is_forecast && r.balance_available)
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, days);
+  if (!recent.length) return { mcm: null, days: 0 };
+  const mean = recent.reduce((s, r) => s + r.storage_withdrawal_mcm, 0) / recent.length;
+  const limit = Math.min(cap, stockLeft ?? cap);
+  return { mcm: Math.max(0, Math.min(mean, limit)), days: recent.length };
 }
 
 export function d1Expectation(args: {
@@ -359,15 +389,22 @@ export function d1Expectation(args: {
   demand: number | null;
   temperature: number | null;
   domestic: number;
+  bdWithdrawal?: number | null;
+  bdDays?: number;
   kkdBooked: number | null;
   metNominated: number | null;
 }): D1Expectation {
+  const bd = args.bdWithdrawal ?? null;
   const net =
-    args.demand !== null && args.temperature !== null ? args.demand - args.domestic : null;
+    args.demand !== null && args.temperature !== null
+      ? args.demand - args.domestic - (bd ?? 0)
+      : null;
   return {
     day: args.day,
     demand: args.temperature !== null ? args.demand : null,
     temperature: args.temperature,
+    bdWithdrawal: bd,
+    bdDays: args.bdDays ?? 0,
     net,
     kkdBooked: args.kkdBooked,
     metNominated: args.metNominated,
@@ -375,17 +412,25 @@ export function d1Expectation(args: {
   };
 }
 
+/**
+ * The import need for D+1, written as the sum it is so it reads next to the demand forecast:
+ * demand − domestic production − Banatski Dvor = what has to come in over the borders.
+ */
 export function d1Sentence(e: D1Expectation, domestic: number): string | null {
   if (e.net === null) return null;
+  const bd =
+    e.bdWithdrawal === null
+      ? "; Banatski Dvor not deducted, no complete recent balance to estimate it"
+      : ` − ${f1(e.bdWithdrawal)} Banatski Dvor withdrawal (mean of the last ${e.bdDays} complete days)`;
   let text =
-    `D+1 expectation (${e.day}): net into Serbia ≈ ${f1(e.net)} mcm/d ` +
-    `(demand ${f1(e.demand!)} mcm/d at ${f1(e.temperature!)} °C − ${f1(domestic)} domestic production; no Banatski Dvor storage action assumed).`;
+    `Import need for ${e.day}: ≈ ${f1(e.net)} mcm/d net into Serbia ` +
+    `(demand ${f1(e.demand!)} − ${f1(domestic)} domestic production${bd}).`;
   if (e.kkdBooked !== null) {
     text +=
       ` Kiskundorozsma HU→RS booked on RBP: ${f2(e.kkdBooked)} mcm/d` +
       (e.metNominated !== null ? ` (MET nominated ${f2(e.metNominated)})` : "") +
       (e.bgImplied !== null
-        ? ` → Bulgarian route (Kireevo net + Kalotina) ≈ ${f1(e.bgImplied)} mcm/d.`
+        ? `, leaving ≈ ${f1(e.bgImplied)} mcm/d for the Bulgarian route (Kireevo net + Kalotina).`
         : ".");
   } else {
     text += " Kiskundorozsma HU→RS booking on RBP for that day is not published yet.";
@@ -611,12 +656,12 @@ export function buildAlerts(i: AlertInput): Alert[] {
   if (i.d1Net !== null && i.net.net !== null && Math.abs(i.d1Net - i.net.net) >= T.netMove)
     out.push({
       level: "watch",
-      text: `D+1 (${i.d1Day}) expected ${f1(i.d1Net)} mcm/d vs ${f1(i.net.net)} on ${i.flowDay}: a ${i.d1Net > i.net.net ? "rise" : "drop"} of ${f1(Math.abs(i.d1Net - i.net.net))}.`,
+      text: `D+1 (${i.d1Day}) import need ${f1(i.d1Net)} mcm/d vs net ${f1(i.net.net)} on ${i.flowDay}: a ${i.d1Net > i.net.net ? "rise" : "drop"} of ${f1(Math.abs(i.d1Net - i.net.net))}.`,
     });
   if (i.check && Math.abs(i.check.error) >= T.netMove)
     out.push({
       level: "watch",
-      text: `Yesterday's D+1 expectation missed by ${f1(Math.abs(i.check.error))} mcm/d (expected ${f1(i.check.expected)}, actual ${f1(i.check.actual)}).`,
+      text: `Yesterday's D+1 import need missed by ${f1(Math.abs(i.check.error))} mcm/d (expected ${f1(i.check.expected)}, actual ${f1(i.check.actual)}).`,
     });
   const ttf = i.priceDays.find((p) => p.hub === "TTF");
   if (ttf?.change != null && Math.abs(ttf.change) >= T.ttfMove)
