@@ -1,9 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { buildBalance, dateRangeIso, todayIso } from "@/lib/gas/demand";
-import { biasFromResiduals, cleanResiduals } from "@/lib/gas/demand-adjust";
+import { buildModelBalance, dateRangeIso, todayIso } from "@/lib/gas/demand";
 import { fetchEntsoeGasGeneration } from "@/lib/data/historical.functions";
-import { gasBurnMcm } from "@/lib/gas/gas-to-power";
+import { powerBurnInputs } from "@/lib/gas/gas-to-power";
 import { dummyFlows, dummyTemperatures } from "@/lib/gas/dummy";
 import { fetchBelgradeTemperaturesWithBrowserFallback } from "@/lib/data/temperatures-browser";
 import { fetchEntsogAllocations, fetchEntsogFlows } from "@/lib/data/entsog.functions";
@@ -199,25 +198,17 @@ export function useDashboardData(range: DashboardRange = {}): DashboardData {
     d.setUTCDate(d.getUTCDate() - 60);
     return d.toISOString().slice(0, 10);
   }, [today]);
-  const powerTo = useMemo(() => {
-    const d = new Date(`${today}T00:00:00Z`);
-    d.setUTCDate(d.getUTCDate() - 1);
-    return d.toISOString().slice(0, 10);
-  }, [today]);
   const powerQuery = useQuery({
-    queryKey: ["entsoe-gas-generation", powerFrom, powerTo],
-    queryFn: () => fetchEntsoeGasGeneration({ data: { fromISO: powerFrom, toISO: powerTo } }),
+    queryKey: ["entsoe-gas-generation", powerFrom, today],
+    queryFn: () => fetchEntsoeGasGeneration({ data: { fromISO: powerFrom, toISO: today } }),
     enabled: s.demandModel === "hdd_power",
-    staleTime: 6 * 60 * 60 * 1000,
+    staleTime: 30 * 60 * 1000,
     refetchOnWindowFocus: false,
   });
-  const powerBurnByDate = useMemo(() => {
-    const out: Record<string, number> = {};
-    for (const [date, gwh] of Object.entries(powerQuery.data?.data ?? {})) {
-      if (Number.isFinite(gwh)) out[date] = gasBurnMcm(gwh);
-    }
-    return out;
-  }, [powerQuery.data]);
+  const powerInputs = useMemo(
+    () => powerBurnInputs(today, powerQuery.data?.data ?? {}, powerQuery.data?.coverage ?? {}),
+    [powerQuery.data, today],
+  );
 
   const balance = useMemo(() => {
     const args = {
@@ -231,14 +222,9 @@ export function useDashboardData(range: DashboardRange = {}): DashboardData {
       curveDistortion: s.curveDistortion,
       bihShare: s.bihShare,
       domesticProduction: s.domesticProduction,
-      powerBurnByDate,
+      ...powerInputs,
     };
-    const first = buildBalance(args);
-    if (s.demandModel !== "hdd_power") return first;
-    // Second pass: the bias comes from how far recent clean-day supply exceeded this model's
-    // own demand, so it is measured on the first pass and applied to today and later only.
-    const { biasMcm } = biasFromResiduals(cleanResiduals(first), today);
-    return biasMcm === 0 ? first : buildBalance({ ...args, biasMcm });
+    return buildModelBalance(args);
   }, [
     dates,
     today,
@@ -250,7 +236,7 @@ export function useDashboardData(range: DashboardRange = {}): DashboardData {
     s.curveDistortion,
     s.bihShare,
     s.domesticProduction,
-    powerBurnByDate,
+    powerInputs,
   ]);
 
   // Validation: warn on day-over-day total-supply jumps > 50%.

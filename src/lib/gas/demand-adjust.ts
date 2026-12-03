@@ -2,7 +2,8 @@
 // recent clean days. Pure; relative imports only (unit-tested in tests/demand-adjust.test.mjs).
 //
 // Demand ("hdd_power") = (baseMcm − embedded power burn) + perHddMcm × HDD + power burn + bias
-//  - power burn: the recent mean of the ENTSO-E series for today and later, the actual value for
+//  - power burn: the actual ENTSO-E value for past days, the Gas-to-power estimate/forecast for
+//    today and tomorrow (held for later days), else the recent ENTSO-E mean
 //    past days that have one, the embedded average otherwise;
 //  - bias: how far supply on recent clean days exceeded the modelled demand, weighted towards
 //    the latest days, capped, and faded out over the forecast days.

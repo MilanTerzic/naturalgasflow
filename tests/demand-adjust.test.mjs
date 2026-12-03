@@ -7,14 +7,21 @@ import {
   forecastPowerBurn,
   hddNonPowerDemand,
 } from "../src/lib/gas/demand-adjust.ts";
-import { buildBalance, forecastDemand, hddDemand } from "../src/lib/gas/demand.ts";
+import {
+  buildBalance,
+  buildModelBalance,
+  forecastDemand,
+  hddDemand,
+} from "../src/lib/gas/demand.ts";
 import { DEMAND_V2 } from "../src/lib/gas/config.ts";
 
 const near = (a, b, tol = 1e-9) => assert.ok(Math.abs(a - b) <= tol, `${a} vs ${b}`);
-const iso = (base, n) => new Date(Date.parse(`${base}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const iso = (base, n) =>
+  new Date(Date.parse(`${base}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 test("non-power curve is the fitted curve minus the embedded burn", () => {
-  for (const t of [-5, 5, 17, 25]) near(hddNonPowerDemand(t), hddDemand(t) - DEMAND_V2.embeddedPowerBurnMcm);
+  for (const t of [-5, 5, 17, 25])
+    near(hddNonPowerDemand(t), hddDemand(t) - DEMAND_V2.embeddedPowerBurnMcm);
 });
 
 test("power burn forecast: mean of the last days, embedded average when the feed is thin", () => {
@@ -24,7 +31,10 @@ test("power burn forecast: mean of the last days, embedded average when the feed
   assert.equal(f.fallback, false);
   assert.equal(f.days, 10);
   near(f.burnMcm, 0.75);
-  const thin = forecastPowerBurn({ [iso("2026-12-02", -1)]: 0.9, [iso("2026-12-02", -2)]: 0.9 }, "2026-12-02");
+  const thin = forecastPowerBurn(
+    { [iso("2026-12-02", -1)]: 0.9, [iso("2026-12-02", -2)]: 0.9 },
+    "2026-12-02",
+  );
   assert.equal(thin.fallback, true);
   assert.equal(thin.burnMcm, DEMAND_V2.embeddedPowerBurnMcm);
   assert.equal(forecastPowerBurn({}, "2026-12-02").fallback, true);
@@ -52,12 +62,18 @@ test("clean days: published flows, computable balance, inside the storage-idle w
     row("2026-12-20"), // outside the window
   ];
   const c = cleanResiduals(rows);
-  assert.deepEqual(c.map((r) => r.date), ["2026-11-20"]);
+  assert.deepEqual(
+    c.map((r) => r.date),
+    ["2026-11-20"],
+  );
   near(c[0].residualMcm, 0.5);
 });
 
 test("bias: weighted towards recent days, capped, zero with too few days", () => {
-  const flat = Array.from({ length: 14 }, (_, i) => ({ date: iso("2026-12-02", -(i + 1)), residualMcm: 0.4 }));
+  const flat = Array.from({ length: 14 }, (_, i) => ({
+    date: iso("2026-12-02", -(i + 1)),
+    residualMcm: 0.4,
+  }));
   near(biasFromResiduals(flat, "2026-12-02").biasMcm, 0.4);
   assert.equal(biasFromResiduals(flat.slice(0, 4), "2026-12-02").biasMcm, 0);
   const huge = flat.map((r) => ({ ...r, residualMcm: 5 }));
@@ -77,7 +93,10 @@ test("bias fades over the forecast days", () => {
 
 test("forecastDemand: hdd_power falls back to the plain curve without a burn", () => {
   near(forecastDemand(3, { model: "hdd_power" }), forecastDemand(3, { model: "hdd" }));
-  near(forecastDemand(3, { model: "hdd_power", powerBurnMcm: 0.8 }), hddDemand(3) - DEMAND_V2.embeddedPowerBurnMcm + 0.8);
+  near(
+    forecastDemand(3, { model: "hdd_power", powerBurnMcm: 0.8 }),
+    hddDemand(3) - DEMAND_V2.embeddedPowerBurnMcm + 0.8,
+  );
 });
 
 test("buildBalance: hdd_power uses actual burn for past days, the forecast burn and a faded bias after", () => {
@@ -86,7 +105,14 @@ test("buildBalance: hdd_power uses actual burn for past days, the forecast burn 
   const burn = {};
   for (let i = 1; i <= 10; i++) burn[iso("2026-12-02", -i)] = 0.6;
   burn[iso("2026-12-02", -1)] = 0.9; // yesterday's actual
-  const args = { dates, todayIso: "2026-12-02", flows: [], temps, demandModel: "hdd_power", powerBurnByDate: burn };
+  const args = {
+    dates,
+    todayIso: "2026-12-02",
+    flows: [],
+    temps,
+    demandModel: "hdd_power",
+    powerBurnByDate: burn,
+  };
   const plain = buildBalance({ ...args, demandModel: "hdd" });
   const v2 = buildBalance({ ...args, biasMcm: 0.4 });
   const base = (r) => r.demand_mcm - 0; // 2-day mean temperature is 2 °C on every row after the first
@@ -96,8 +122,14 @@ test("buildBalance: hdd_power uses actual burn for past days, the forecast burn 
   // today: forecast burn + full bias
   near(v2[1].demand_mcm, hddDemand(2) - DEMAND_V2.embeddedPowerBurnMcm + forecastBurn + 0.4);
   // later days: faded bias
-  near(v2[2].demand_mcm, hddDemand(2) - DEMAND_V2.embeddedPowerBurnMcm + forecastBurn + fadedBias(0.4, 1));
-  near(v2[3].demand_mcm, hddDemand(2) - DEMAND_V2.embeddedPowerBurnMcm + forecastBurn + fadedBias(0.4, 4));
+  near(
+    v2[2].demand_mcm,
+    hddDemand(2) - DEMAND_V2.embeddedPowerBurnMcm + forecastBurn + fadedBias(0.4, 1),
+  );
+  near(
+    v2[3].demand_mcm,
+    hddDemand(2) - DEMAND_V2.embeddedPowerBurnMcm + forecastBurn + fadedBias(0.4, 4),
+  );
   // the default model is untouched
   near(plain[1].demand_mcm, hddDemand(2));
   assert.ok(base(v2[1]) > 0);
@@ -107,6 +139,39 @@ test("buildBalance: hdd_power without ENTSO-E data equals the plain curve", () =
   const dates = ["2026-12-01", "2026-12-02", "2026-12-03"];
   const temps = dates.map((date) => ({ date, temperature_c: -1 }));
   const a = buildBalance({ dates, todayIso: "2026-12-02", flows: [], temps, demandModel: "hdd" });
-  const b = buildBalance({ dates, todayIso: "2026-12-02", flows: [], temps, demandModel: "hdd_power" });
+  const b = buildBalance({
+    dates,
+    todayIso: "2026-12-02",
+    flows: [],
+    temps,
+    demandModel: "hdd_power",
+  });
   a.forEach((r, i) => near(r.demand_mcm, b[i].demand_mcm));
+});
+
+test("buildBalance: hdd_power uses the today/D+1 burn and holds the last one after", () => {
+  const today = "2026-12-03";
+  const dates = [iso(today, -1), today, iso(today, 1), iso(today, 3)];
+  const temps = dates.map((date) => ({ date, temperature_c: 2 }));
+  const r = buildBalance({
+    dates,
+    todayIso: today,
+    flows: [],
+    temps,
+    demandModel: "hdd_power",
+    powerBurnByDate: { [iso(today, -1)]: 0.8 },
+    powerBurnAhead: { [today]: 0.86, [iso(today, 1)]: 0.9 },
+  });
+  const base = hddDemand(2) - DEMAND_V2.embeddedPowerBurnMcm;
+  near(r[0].demand_mcm, base + 0.8);
+  near(r[1].demand_mcm, base + 0.86);
+  near(r[2].demand_mcm, base + 0.9);
+  near(r[3].demand_mcm, base + 0.9);
+});
+
+test("buildModelBalance: the plain model is the plain balance", () => {
+  const dates = ["2026-12-02", "2026-12-03", "2026-12-04"];
+  const temps = dates.map((date) => ({ date, temperature_c: 0 }));
+  const args = { dates, todayIso: "2026-12-03", flows: [], temps, demandModel: "hdd" };
+  assert.deepEqual(buildModelBalance(args), buildBalance(args));
 });

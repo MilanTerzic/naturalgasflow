@@ -1,5 +1,11 @@
 // Demand model + balance builder.
-import { fadedBias, forecastPowerBurn, hddNonPowerDemand } from "./demand-adjust";
+import {
+  biasFromResiduals,
+  cleanResiduals,
+  fadedBias,
+  forecastPowerBurn,
+  hddNonPowerDemand,
+} from "./demand-adjust";
 import {
   BD_WITHDRAWAL_THRESHOLD_MCM,
   BIH_SHARE,
@@ -14,13 +20,7 @@ import {
   POLY_COEFFS,
   type DemandModel,
 } from "./config";
-import type {
-  BalanceRow,
-  FlowPointName,
-  FlowRow,
-  FlowSourceType,
-  TempRow,
-} from "./types";
+import type { BalanceRow, FlowPointName, FlowRow, FlowSourceType, TempRow } from "./types";
 
 export function polyval(coeffs: readonly number[], x: number): number {
   let acc = 0;
@@ -116,6 +116,11 @@ export interface BuildBalanceArgs {
   bdWithdrawalThreshold?: number;
   /** "hdd_power" only: ENTSO-E gas burn per past day, mcm/d (today and later use the forecast). */
   powerBurnByDate?: Record<string, number | null | undefined>;
+  /**
+   * "hdd_power" only: gas burn for today and tomorrow (estimate and forecast), mcm/d. Later
+   * days hold the last of them; without them the recent ENTSO-E mean is used.
+   */
+  powerBurnAhead?: Record<string, number | null | undefined>;
   /** "hdd_power" only: bias from recent clean days, mcm/d, faded over the forecast days. */
   biasMcm?: number;
 }
@@ -172,8 +177,18 @@ export function buildBalance(args: BuildBalanceArgs): BalanceRow[] {
     maxStorageWithdrawal = MAX_STORAGE_WITHDRAWAL,
     bdWithdrawalThreshold = BD_WITHDRAWAL_THRESHOLD_MCM,
     powerBurnByDate,
+    powerBurnAhead,
     biasMcm = 0,
   } = args;
+  const aheadDates = Object.keys(powerBurnAhead ?? {})
+    .filter((k) => k >= todayIso && Number.isFinite(powerBurnAhead?.[k]))
+    .sort();
+  const aheadBurn = (date: string): number | undefined => {
+    const v = powerBurnAhead?.[date];
+    if (v != null && Number.isFinite(v)) return v;
+    const before = aheadDates.filter((k) => k < date);
+    return before.length ? (powerBurnAhead?.[before[before.length - 1]] as number) : undefined;
+  };
   const powerBurnForecast =
     demandModel === "hdd_power" && powerBurnByDate
       ? forecastPowerBurn(powerBurnByDate, todayIso).burnMcm
@@ -261,14 +276,13 @@ export function buildBalance(args: BuildBalanceArgs): BalanceRow[] {
     const temp = tempSeries[i];
     const avg = avgTemp[i];
 
-    const pastBurn = date < todayIso ? powerBurnByDate?.[date] : undefined;
+    const pastBurn = date < todayIso ? powerBurnByDate?.[date] : aheadBurn(date);
     const demandBase = forecastDemand(avg, {
       model: demandModel,
       usePolynomial,
       curveShift,
       curveDistortion,
-      powerBurnMcm:
-        demandModel === "hdd_power" ? (pastBurn ?? powerBurnForecast) : undefined,
+      powerBurnMcm: demandModel === "hdd_power" ? (pastBurn ?? powerBurnForecast) : undefined,
     });
     const demandRaw =
       demandBase == null || demandModel !== "hdd_power" || date < todayIso
@@ -283,8 +297,7 @@ export function buildBalance(args: BuildBalanceArgs): BalanceRow[] {
     ) as Record<FlowPointName, ResolvedPoint>;
 
     const sourceType = sourcePriority(FLOW_POINTS.map((key) => resolved[key].sourceType));
-    const supplyAvailable =
-      !is_forecast && FLOW_POINTS.every((key) => resolved[key].available);
+    const supplyAvailable = !is_forecast && FLOW_POINTS.every((key) => resolved[key].available);
 
     const estimatedDates = Array.from(
       new Set(
@@ -315,11 +328,7 @@ export function buildBalance(args: BuildBalanceArgs): BalanceRow[] {
     );
 
     const serbian_available_supply_mcm =
-      imports_from_bulgaria_mcm +
-      kal +
-      kkdHu +
-      domesticProduction -
-      bosnia_consumption_mcm;
+      imports_from_bulgaria_mcm + kal + kkdHu + domesticProduction - bosnia_consumption_mcm;
 
     // The storage balance needs both sides. Without a demand estimate it is not computable,
     // exactly like a day with missing supply (otherwise all supply would read as injection).
@@ -378,4 +387,15 @@ export function buildBalance(args: BuildBalanceArgs): BalanceRow[] {
       system_gas_mcm,
     };
   });
+}
+
+/**
+ * The balance as the dashboard and newsletter show it. For "hdd_power" a second pass adds the
+ * bias measured on the first pass (recent clean-day supply against this model's own demand).
+ */
+export function buildModelBalance(args: BuildBalanceArgs): BalanceRow[] {
+  const first = buildBalance(args);
+  if (args.demandModel !== "hdd_power") return first;
+  const { biasMcm } = biasFromResiduals(cleanResiduals(first), args.todayIso);
+  return biasMcm === 0 ? first : buildBalance({ ...args, biasMcm });
 }
