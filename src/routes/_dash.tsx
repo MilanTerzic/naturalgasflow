@@ -30,12 +30,12 @@ const TABS = [
   { to: "/balance", label: "Gas Balance" },
   { to: "/region", label: "Balkan Map" },
   { to: "/capacity", label: "Capacity Bookings" },
+  { to: "/academy", label: "Gas Academy" },
   { to: "/srbijagas", label: "Srbijagas Full Supply" },
   { to: "/storage", label: "Gas Storage" },
   { to: "/arbitrage", label: "HU ↔ BG Arbitrage" },
   { to: "/model", label: "Model & Assumptions" },
   { to: "/health", label: "Data health" },
-  { to: "/academy", label: "Gas Academy" },
 ] as const;
 
 function DashLayout() {
