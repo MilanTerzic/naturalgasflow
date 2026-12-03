@@ -19,6 +19,7 @@ export const NEWSLETTER_SECTIONS = [
   { id: "balance", title: "Serbian demand, temperature and supply" },
   { id: "capacity", title: "Capacity and bookings" },
   { id: "storage", title: "Gas storage" },
+  { id: "gas-to-power", title: "Gas-to-power" },
 ] as const;
 
 export type NewsletterSectionId = (typeof NEWSLETTER_SECTIONS)[number]["id"];

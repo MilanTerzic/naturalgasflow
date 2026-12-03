@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   Area,
+  Bar,
   CartesianGrid,
   ComposedChart,
   Legend,
@@ -24,6 +25,9 @@ import { useHuStorage } from "@/lib/gas/use-hu-storage";
 import { fetchTariffFx } from "@/lib/data/fx.functions";
 import { fetchAgsiStorage } from "@/lib/data/agsi.functions";
 import { fetchEntsogAllocations, fetchEntsogFlows } from "@/lib/data/entsog.functions";
+import { fetchEntsoeGasGeneration } from "@/lib/data/historical.functions";
+import { gasToPowerRows, recentMean, type GasToPowerRow } from "@/lib/gas/gas-to-power";
+import { GAS_TO_POWER_EFFICIENCY } from "@/lib/gas/config";
 import {
   fetchEntsogNetPositions,
   fetchEntsogRegionalFlows,
@@ -118,6 +122,8 @@ export const Route = createFileRoute("/newsletter")({
 });
 
 const PAST_DAYS = 14;
+/** Days of gas-to-power history in §13. */
+const G2P_DAYS = 60;
 const FUTURE_DAYS = 6;
 const HUB_ORDER: HubId[] = ["TTF", "CEGH", "BGH", "CEEGEX", "HENEX", "BRM"];
 /** Exchanges whose next-day price the sender waits for (TTF/CEGH publish on their own schedule). */
@@ -557,7 +563,34 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       ),
   });
 
-  const all = [flowsQ, allocQ, tempsQ, regionalQ, netQ, pricesQ, rbpQ, storageQ, nomsQ, fxQ, d1sQ];
+  // Gas-to-power: ENTSO-E Fossil Gas generation in Serbia, last G2P_DAYS complete days.
+  const g2pQ = useQuery({
+    ...QUERY,
+    queryKey: ["nl-g2p", today],
+    queryFn: () =>
+      deadline(
+        fetchEntsoeGasGeneration({
+          data: { fromISO: addDaysISO(today, -G2P_DAYS), toISO: addDaysISO(today, -1) },
+        }),
+        2 * MIN,
+        "ENTSO-E gas generation",
+      ),
+  });
+
+  const all = [
+    flowsQ,
+    allocQ,
+    tempsQ,
+    regionalQ,
+    netQ,
+    pricesQ,
+    rbpQ,
+    storageQ,
+    nomsQ,
+    fxQ,
+    d1sQ,
+    g2pQ,
+  ];
   const settled =
     all.every((q) => q.isSuccess || q.isError) &&
     huStorage.settled &&
@@ -570,6 +603,15 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     [flowsQ.data],
   );
   const temps = tempsQ.data?.data ?? [];
+  const g2pRows = useMemo(
+    () =>
+      gasToPowerRows(
+        Array.from({ length: G2P_DAYS }, (_, k) => addDaysISO(today, k - G2P_DAYS)),
+        today,
+        g2pQ.data?.data ?? {},
+      ),
+    [g2pQ.data, today],
+  );
   const balance = useMemo(
     () =>
       buildBalance({
@@ -883,6 +925,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     fxQ.isError || fxQ.data?.error ? "EUR/HUF/RSD rates" : null,
     arbA.status.historyError ? "stored BGH/CEEGEX price history" : null,
     newsQ.isError || newsQ.data?.error ? "AI news brief" : null,
+    g2pQ.isError || g2pQ.data?.error ? "ENTSO-E gas-to-power" : null,
   ].filter((x): x is string => !!x);
 
   // Keep today's D+1 expectation for tomorrow's check (the server ignores test dates).
@@ -1362,6 +1405,21 @@ function Newsletter({ today, token }: { today: string; token: string }) {
         subtitle="Latest published gas day · Δ = percentage points vs one week earlier · net = injection − withdrawal, GWh/d"
       >
         <StorageTable rows={storage} />
+      </Section>
+
+      <Section
+        shot="gas-to-power"
+        title="Gas-to-power"
+        subtitle={`Estimated gas burn of Serbian gas-fired plants, mcm/d, last ${G2P_DAYS} complete days · ENTSO-E actual generation (Fossil Gas) at ${Math.round(GAS_TO_POWER_EFFICIENCY * 100)}% efficiency · already inside modelled demand, shown alongside it, not added`}
+      >
+        {g2pQ.isError || g2pQ.data?.error ? (
+          <Unavailable>
+            ENTSO-E gas generation unavailable
+            {g2pQ.data?.error ? ` (${g2pQ.data.error})` : ""}.
+          </Unavailable>
+        ) : (
+          <GasToPowerBlock rows={g2pRows} balance={balance} />
+        )}
       </Section>
 
       <p className="px-1 text-[11px] text-muted-foreground">
@@ -2196,6 +2254,92 @@ function ForecastTable({
         </tr>
       </tbody>
     </table>
+  );
+}
+
+/** §13: daily gas burn bars with a 7-day average line, and the latest week against demand. */
+function GasToPowerBlock({ rows, balance }: { rows: GasToPowerRow[]; balance: BalanceRows }) {
+  const data = rows.map((r, i) => {
+    const span = rows
+      .slice(Math.max(0, i - 6), i + 1)
+      .map((x) => x.gasBurnMcm)
+      .filter(ok);
+    return {
+      date: r.date,
+      burn: r.gasBurnMcm,
+      avg7: span.length >= 4 ? span.reduce((a, b) => a + b, 0) / span.length : null,
+    };
+  });
+  const week = recentMean(rows, 7);
+  const prevWeek = recentMean(rows.slice(0, -7), 7);
+  const last = [...rows].reverse().find((r) => ok(r.gasBurnMcm)) ?? null;
+  const lastWeekDays = new Set(rows.slice(-7).filter((r) => ok(r.gasBurnMcm)).map((r) => r.date));
+  const demandWeek = balance
+    .filter((b) => lastWeekDays.has(b.date) && ok(b.demand_mcm))
+    .map((b) => b.demand_mcm as number);
+  const demandAvg = demandWeek.length
+    ? demandWeek.reduce((a, b) => a + b, 0) / demandWeek.length
+    : null;
+  const missing = rows.filter((r) => r.generationGwh == null).length;
+  return (
+    <>
+      <div className="h-[220px]">
+        <ResponsiveContainer width="100%" height="100%">
+          <ComposedChart data={data} margin={{ top: 8, right: 4, left: 0, bottom: 0 }}>
+            <CartesianGrid stroke={GRID} vertical={false} />
+            <XAxis dataKey="date" tick={AXIS} tickFormatter={shortDay} minTickGap={24} />
+            <YAxis tick={AXIS} width={36} />
+            <Legend wrapperStyle={{ fontSize: 11 }} />
+            <Bar
+              dataKey="burn"
+              name="Gas burn (est.)"
+              fill={PALETTE.production}
+              isAnimationActive={false}
+            />
+            <Line
+              dataKey="avg7"
+              name="7-day average"
+              stroke={PALETTE.demand}
+              strokeWidth={2}
+              dot={false}
+              isAnimationActive={false}
+            />
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2 text-[13px] sm:grid-cols-4">
+        <G2pStat
+          label={last ? `Latest (${shortDay(last.date)})` : "Latest"}
+          value={last ? `${n2(last.gasBurnMcm)} mcm/d` : "—"}
+          note={last?.generationGwh != null ? `${last.generationGwh.toFixed(1)} GWh power` : ""}
+        />
+        <G2pStat
+          label="Last 7 days"
+          value={week ? `${n2(week.burnMcm)} mcm/d` : "—"}
+          note={week && prevWeek ? `${signed(week.burnMcm - prevWeek.burnMcm, 2)} vs week before` : ""}
+        />
+        <G2pStat
+          label="Share of demand"
+          value={week && ok(demandAvg) && demandAvg > 0 ? pct((week.burnMcm / demandAvg) * 100) : "—"}
+          note={ok(demandAvg) ? `of ${n1(demandAvg)} mcm/d modelled demand` : ""}
+        />
+        <G2pStat
+          label="Days without data"
+          value={String(missing)}
+          note={`of ${rows.length}`}
+        />
+      </div>
+    </>
+  );
+}
+
+function G2pStat({ label, value, note }: { label: string; value: string; note: string }) {
+  return (
+    <div className="rounded-md border px-3 py-2">
+      <div className="text-[11px] text-muted-foreground">{label}</div>
+      <div className="font-semibold tabular-nums">{value}</div>
+      {note && <div className="text-[11px] text-muted-foreground">{note}</div>}
+    </div>
   );
 }
 
