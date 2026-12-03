@@ -46,6 +46,8 @@ import { fetchRbpBookings } from "@/lib/data/rbp-bookings.functions";
 import { dailyBookings as pickDailyBookings } from "@/lib/rbp/bookings";
 import { fetchBelgradeTemperaturesWithBrowserFallback } from "@/lib/data/temperatures-browser";
 import {
+  BIH_FROM_TEMPERATURE,
+  BIH_HDD_MODEL,
   BIH_SHARE,
   CONVERSION_MCM_TO_GWH,
   CONVERSION_MCM_TO_MWH,
@@ -672,6 +674,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       curveShift: DEMAND_MODEL_DEFAULT_SHIFT[demandModel],
       curveDistortion: 1,
       bihShare: BIH_SHARE,
+      bihFromTemperature: BIH_FROM_TEMPERATURE,
       domesticProduction: DOMESTIC_PRODUCTION_MCM,
       ...powerInputs,
     });
@@ -708,6 +711,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
             curveShift: DEMAND_MODEL_DEFAULT_SHIFT.hdd,
             curveDistortion: 1,
             bihShare: BIH_SHARE,
+            bihFromTemperature: BIH_FROM_TEMPERATURE,
             domesticProduction: DOMESTIC_PRODUCTION_MCM,
           })
         : [],
@@ -1560,8 +1564,10 @@ function Newsletter({ today, token }: { today: string; token: string }) {
 
       <p className="px-1 text-[11px] text-muted-foreground">
         Sources: ENTSOG Transparency Platform, RBP, GIE AGSI+, EEX, CEGH, Balkan Gas Hub, CEEGEX,
-        HEnEx, BRM, Open-Meteo. Bosnia flow is modelled ({Math.round(BIH_SHARE * 100)}% share), not
-        metered. Missing values are never filled in. 1 mcm = {CONVERSION_MCM_TO_GWH} GWh.
+        HEnEx, BRM, Open-Meteo. Bosnia flow is modelled from Belgrade temperature (
+        {BIH_HDD_MODEL.baseMcm} + {BIH_HDD_MODEL.perHddMcm} mcm/d per °C below{" "}
+        {BIH_HDD_MODEL.baseTempC} °C, fitted on BHAS monthly imports), not metered. Missing values
+        are never filled in. 1 mcm = {CONVERSION_MCM_TO_GWH} GWh.
       </p>
     </Shell>
   );

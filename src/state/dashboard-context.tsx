@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  BIH_FROM_TEMPERATURE,
   DEFAULT_DEMAND_MODEL,
   DEMAND_MODEL_DEFAULT_SHIFT,
   type DemandModel,
@@ -36,6 +37,8 @@ export interface DashboardSettings {
   setDomesticProduction: (v: number) => void;
   bihShare: number;
   setBihShare: (v: number) => void;
+  bihFromTemperature: boolean;
+  setBihFromTemperature: (v: boolean) => void;
   saveState: SaveState;
 }
 
@@ -49,6 +52,7 @@ interface PersistedScenario {
   curveDistortion: number;
   domesticProduction: number;
   bihShare: number;
+  bihFromTemperature: boolean;
   rangePastDays: number;
   rangeFutureDays: number;
 }
@@ -60,6 +64,7 @@ const DEFAULTS: PersistedScenario = {
   curveDistortion: 1,
   domesticProduction: 0.5,
   bihShare: 0.07,
+  bihFromTemperature: BIH_FROM_TEMPERATURE,
   rangePastDays: 10,
   rangeFutureDays: 10,
 };
@@ -83,6 +88,7 @@ function readScenario(): PersistedScenario {
       curveDistortion: Number(parsed.curveDistortion ?? DEFAULTS.curveDistortion),
       domesticProduction: Number(parsed.domesticProduction ?? DEFAULTS.domesticProduction),
       bihShare: Number(parsed.bihShare ?? DEFAULTS.bihShare),
+      bihFromTemperature: parsed.bihFromTemperature ?? DEFAULTS.bihFromTemperature,
       rangePastDays: Number(parsed.rangePastDays ?? DEFAULTS.rangePastDays),
       rangeFutureDays: Number(parsed.rangeFutureDays ?? DEFAULTS.rangeFutureDays),
     };
@@ -101,6 +107,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [curveDistortion, setCurveDistortion] = useState(DEFAULTS.curveDistortion);
   const [domesticProduction, setDomesticProduction] = useState(DEFAULTS.domesticProduction);
   const [bihShare, setBihShare] = useState(DEFAULTS.bihShare);
+  const [bihFromTemperature, setBihFromTemperature] = useState(DEFAULTS.bihFromTemperature);
   const [saveState, setSaveState] = useState<SaveState>("loading");
 
   const loadedRef = useRef(false);
@@ -114,6 +121,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     setCurveDistortion(saved.curveDistortion);
     setDomesticProduction(saved.domesticProduction);
     setBihShare(saved.bihShare);
+    setBihFromTemperature(saved.bihFromTemperature);
     setRangePastDays(saved.rangePastDays);
     setRangeFutureDays(saved.rangeFutureDays);
     loadedRef.current = true;
@@ -142,6 +150,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       curveDistortion,
       domesticProduction,
       bihShare,
+      bihFromTemperature,
       rangePastDays,
       rangeFutureDays,
     });
@@ -153,6 +162,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     curveDistortion,
     domesticProduction,
     bihShare,
+    bihFromTemperature,
     rangePastDays,
     rangeFutureDays,
   ]);
@@ -191,6 +201,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       setDomesticProduction,
       bihShare,
       setBihShare,
+      bihFromTemperature,
+      setBihFromTemperature,
       saveState,
     }),
     [
@@ -204,6 +216,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       curveDistortion,
       domesticProduction,
       bihShare,
+      bihFromTemperature,
       saveState,
     ],
   );

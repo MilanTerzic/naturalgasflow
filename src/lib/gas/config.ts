@@ -83,6 +83,20 @@ export const GAS_TO_POWER_EFFICIENCY = 0.5;
 
 export const DOMESTIC_PRODUCTION_MCM = 0.5;
 export const BIH_SHARE = 0.07;
+/**
+ * Bosnia consumption (all of it enters through Serbia at Zvornik) from Belgrade daily mean
+ * temperature: baseMcm + perHddMcm × max(baseTempC − T, 0), mcm/d. Fitted on BHAS monthly
+ * natural-gas imports Dec 2020 – Sep 2026 (67 months, R² 0.97, mean miss 0.04 mcm/d), with the
+ * base at its 2026 level (summer use fell ~0.06 mcm/d in 2026). BHAS reports Sm3 at 15 °C.
+ */
+export const BIH_HDD_MODEL = {
+  baseMcm: 0.24,
+  perHddMcm: 0.0556,
+  baseTempC: 18,
+  calibratedOn: "BHAS monthly imports 2020-12 to 2026-09",
+} as const;
+/** Bosnia from temperature (BIH_HDD_MODEL) by default; off = BIH_SHARE of Bulgarian imports. */
+export const BIH_FROM_TEMPERATURE = true;
 export const MAX_STORAGE_INJECTION = 2.5;
 /** Banatski Dvor maximum withdrawal, mcm/d. */
 export const MAX_STORAGE_WITHDRAWAL = 5.0;
