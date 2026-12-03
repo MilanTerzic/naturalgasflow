@@ -378,6 +378,32 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     queryFn: () =>
       entsogRows(fetchEntsogAllocations({ data: { from, to: today } }), "ENTSOG allocation"),
   });
+  // Banatski Dvor stock counts from the day after it is assumed full, which is usually before
+  // this issue's window: fetch the days in between (allocation + temperature) just for it.
+  const bdFrom = addDaysISO(BD_ASSUMED_FULL_ON, 1);
+  const bdTo = addDaysISO(from, -1);
+  const bdHistNeeded = bdFrom <= bdTo;
+  const bdAllocQ = useQuery({
+    ...ENTSOG_QUERY,
+    queryKey: ["nl-bd-alloc", bdFrom, bdTo],
+    enabled: bdHistNeeded,
+    queryFn: () =>
+      entsogRows(
+        fetchEntsogAllocations({ data: { from: bdFrom, to: bdTo } }),
+        "ENTSOG allocation (Banatski Dvor history)",
+      ),
+  });
+  const bdTempsQ = useQuery({
+    ...QUERY,
+    queryKey: ["nl-bd-temps", bdFrom, bdTo],
+    enabled: bdHistNeeded,
+    queryFn: () =>
+      deadline(
+        fetchBelgradeTemperaturesWithBrowserFallback({ from: addDaysISO(bdFrom, -1), to: bdTo }),
+        2 * MIN,
+        "Temperature (Banatski Dvor history)",
+      ),
+  });
   const tempsQ = useQuery({
     ...QUERY,
     queryKey: ["nl-temps", from, to],
@@ -591,6 +617,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     fxQ,
     d1sQ,
     g2pQ,
+    ...(bdHistNeeded ? [bdAllocQ, bdTempsQ] : []),
   ];
   const settled =
     all.every((q) => q.isSuccess || q.isError) &&
@@ -634,7 +661,33 @@ function Newsletter({ today, token }: { today: string; token: string }) {
   const flowPick = useMemo(() => pickFlowDay(flows, today), [flows, today]);
   const flowDay = flowPick.date;
   const points = useMemo(() => pointRows(flows, flowDay), [flows, flowDay]);
-  const bdEst = useMemo(() => bdStock(balance, BANATSKI_DVOR_CAPACITY_MCM), [balance]);
+  // Balance for the days between the full-on day and this window, only for the stock estimate.
+  // If that history failed, the estimate falls back to the window and is marked partial.
+  const bdHistory = useMemo(
+    () =>
+      bdHistNeeded && bdAllocQ.data?.data?.length && bdTempsQ.data?.data?.length
+        ? buildBalance({
+            dates: dateRangeIso(
+              new Date(`${addDaysISO(bdFrom, -1)}T00:00:00Z`),
+              new Date(`${bdTo}T00:00:00Z`),
+            ),
+            todayIso: today,
+            flows: bdAllocQ.data.data,
+            temps: bdTempsQ.data.data,
+            demandModel: "hdd",
+            usePolynomial: true,
+            curveShift: DEMAND_MODEL_DEFAULT_SHIFT.hdd,
+            curveDistortion: 1,
+            bihShare: BIH_SHARE,
+            domesticProduction: DOMESTIC_PRODUCTION_MCM,
+          })
+        : [],
+    [bdHistNeeded, bdAllocQ.data, bdTempsQ.data, bdFrom, bdTo, today],
+  );
+  const bdEst = useMemo(
+    () => bdStock([...bdHistory, ...balance], BANATSKI_DVOR_CAPACITY_MCM),
+    [bdHistory, balance],
+  );
   const net = useMemo(() => netIntoSerbia(flows, balance, flowDay), [flows, balance, flowDay]);
   // KKD1 (Kiskundorozsma HU→RS) split into MET (saved nomination) and Others (the rest).
   const kkd1Split = useMemo(() => {
@@ -928,6 +981,9 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     arbA.status.historyError ? "stored BGH/CEEGEX price history" : null,
     newsQ.isError || newsQ.data?.error ? "AI news brief" : null,
     g2pQ.isError || g2pQ.data?.error ? "ENTSO-E gas-to-power" : null,
+    bdHistNeeded && (bdAllocQ.isError || bdTempsQ.isError || bdTempsQ.data?.error)
+      ? "Banatski Dvor history (stock shown for this issue's window only)"
+      : null,
   ].filter((x): x is string => !!x);
 
   // Keep today's D+1 expectation for tomorrow's check (the server ignores test dates).
