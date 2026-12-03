@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as DashRouteImport } from './routes/_dash'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as NewsletterRouteImport } from './routes/newsletter'
+import { Route as DashAcademyRouteImport } from './routes/_dash.academy'
 import { Route as DashArbitrageRouteImport } from './routes/_dash.arbitrage'
 import { Route as DashBalanceRouteImport } from './routes/_dash.balance'
 import { Route as DashCapacityRouteImport } from './routes/_dash.capacity'
@@ -43,6 +44,11 @@ const NewsletterRoute = NewsletterRouteImport.update({
   id: '/newsletter',
   path: '/newsletter',
   getParentRoute: () => rootRouteImport,
+} as any)
+const DashAcademyRoute = DashAcademyRouteImport.update({
+  id: '/academy',
+  path: '/academy',
+  getParentRoute: () => DashRoute,
 } as any)
 const DashArbitrageRoute = DashArbitrageRouteImport.update({
   id: '/arbitrage',
@@ -104,6 +110,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/newsletter': typeof NewsletterRoute
+  '/academy': typeof DashAcademyRoute
   '/arbitrage': typeof DashArbitrageRoute
   '/balance': typeof DashBalanceRoute
   '/capacity': typeof DashCapacityRoute
@@ -120,6 +127,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/newsletter': typeof NewsletterRoute
+  '/academy': typeof DashAcademyRoute
   '/arbitrage': typeof DashArbitrageRoute
   '/balance': typeof DashBalanceRoute
   '/capacity': typeof DashCapacityRoute
@@ -138,6 +146,7 @@ export interface FileRoutesById {
   '/_dash': typeof DashRouteWithChildren
   '/login': typeof LoginRoute
   '/newsletter': typeof NewsletterRoute
+  '/_dash/academy': typeof DashAcademyRoute
   '/_dash/arbitrage': typeof DashArbitrageRoute
   '/_dash/balance': typeof DashBalanceRoute
   '/_dash/capacity': typeof DashCapacityRoute
@@ -156,6 +165,7 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/newsletter'
+    | '/academy'
     | '/arbitrage'
     | '/balance'
     | '/capacity'
@@ -172,6 +182,7 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/newsletter'
+    | '/academy'
     | '/arbitrage'
     | '/balance'
     | '/capacity'
@@ -189,6 +200,7 @@ export interface FileRouteTypes {
     | '/_dash'
     | '/login'
     | '/newsletter'
+    | '/_dash/academy'
     | '/_dash/arbitrage'
     | '/_dash/balance'
     | '/_dash/capacity'
@@ -239,6 +251,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/newsletter'
       preLoaderRoute: typeof NewsletterRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_dash/academy': {
+      id: '/_dash/academy'
+      path: '/academy'
+      fullPath: '/academy'
+      preLoaderRoute: typeof DashAcademyRouteImport
+      parentRoute: typeof DashRoute
     }
     '/_dash/arbitrage': {
       id: '/_dash/arbitrage'
@@ -321,6 +340,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface DashRouteChildren {
+  DashAcademyRoute: typeof DashAcademyRoute
   DashArbitrageRoute: typeof DashArbitrageRoute
   DashBalanceRoute: typeof DashBalanceRoute
   DashCapacityRoute: typeof DashCapacityRoute
@@ -334,6 +354,7 @@ interface DashRouteChildren {
 }
 
 const DashRouteChildren: DashRouteChildren = {
+  DashAcademyRoute: DashAcademyRoute,
   DashArbitrageRoute: DashArbitrageRoute,
   DashBalanceRoute: DashBalanceRoute,
   DashCapacityRoute: DashCapacityRoute,
