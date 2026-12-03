@@ -31,7 +31,10 @@ test("every lesson is tested and every question belongs to a lesson", () => {
     assert.equal(new Set(q.options).size, q.options.length, `${q.id} duplicate option`);
   }
   for (const id of ids)
-    assert.ok(ACADEMY_QUESTIONS.some((q) => q.lesson === id), `${id} has no question`);
+    assert.ok(
+      ACADEMY_QUESTIONS.some((q) => q.lesson === id),
+      `${id} has no question`,
+    );
   assert.equal(new Set(ACADEMY_QUESTIONS.map((q) => q.id)).size, ACADEMY_QUESTIONS.length);
   assert.ok(ACADEMY_PASS_MARK < ACADEMY_QUESTIONS.length);
 });
@@ -53,7 +56,10 @@ test("grading uses served positions; pass mark applies", () => {
   assert.equal(all.score, ACADEMY_QUESTIONS.length);
   assert.equal(all.passed, true);
   const wrong = Object.fromEntries(
-    ACADEMY_QUESTIONS.map((q) => [q.id, (servedOrder(q).indexOf(q.correct) + 1) % q.options.length]),
+    ACADEMY_QUESTIONS.map((q) => [
+      q.id,
+      (servedOrder(q).indexOf(q.correct) + 1) % q.options.length,
+    ]),
   );
   assert.equal(gradeAcademyQuiz(wrong).score, 0);
   const justFail = { ...perfect };
@@ -81,4 +87,19 @@ test("certificate PDF is a single valid page with the course and all lessons", (
   assert.ok(text.includes("Milan Terzic"), "č transliterated");
   assert.ok(text.includes("HU\x96BG"), "en dash in WinAnsi");
   assert.ok(text.includes("13. Catching the Spread"));
+});
+
+test("every lesson has a video and a poster in public/academy", async () => {
+  const { existsSync } = await import("node:fs");
+  const { lessonVideo, VIDEO_IDS } = await import("../src/lib/academy/videos.ts");
+  assert.deepEqual(
+    VIDEO_IDS,
+    ACADEMY_LESSONS.map((l) => l.id),
+  );
+  for (const l of ACADEMY_LESSONS) {
+    const v = lessonVideo(l.id);
+    assert.ok(v && v.seconds > 30, `${l.id} video`);
+    assert.ok(existsSync(`public${v.src}`), `${v.src} missing`);
+    assert.ok(existsSync(`public${v.poster}`), `${v.poster} missing`);
+  }
 });
