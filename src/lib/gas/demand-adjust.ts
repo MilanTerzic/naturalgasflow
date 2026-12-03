@@ -3,8 +3,7 @@
 //
 // Demand ("hdd_power") = (baseMcm − embedded power burn) + perHddMcm × HDD + power burn + bias
 //  - power burn: the actual ENTSO-E value for past days, the Gas-to-power estimate/forecast for
-//    today and tomorrow (held for later days), else the recent ENTSO-E mean
-//    past days that have one, the embedded average otherwise;
+//    today and tomorrow (held for later days), else the recent ENTSO-E mean;
 //  - bias: how far supply on recent clean days exceeded the modelled demand, weighted towards
 //    the latest days, capped, and faded out over the forecast days.
 // Nothing here is fitted. The constants in DEMAND_V2 are stated assumptions.
@@ -19,9 +18,7 @@ const daysBetween = (a: string, b: string) =>
 export function hddNonPowerDemand(avgTempC: number): number {
   const m = DEMAND_HDD_MODEL;
   return (
-    m.baseMcm -
-    DEMAND_V2.embeddedPowerBurnMcm +
-    m.perHddMcm * Math.max(m.baseTempC - avgTempC, 0)
+    m.baseMcm - DEMAND_V2.embeddedPowerBurnMcm + m.perHddMcm * Math.max(m.baseTempC - avgTempC, 0)
   );
 }
 
@@ -42,7 +39,11 @@ export function forecastPowerBurn(
   asOf: string,
 ): PowerBurnForecast {
   const vals: number[] = [];
-  for (let back = 1; back <= DEMAND_V2.powerBurnDays * 2 && vals.length < DEMAND_V2.powerBurnDays; back += 1) {
+  for (
+    let back = 1;
+    back <= DEMAND_V2.powerBurnDays * 2 && vals.length < DEMAND_V2.powerBurnDays;
+    back += 1
+  ) {
     const d = new Date(Date.parse(`${asOf}T00:00:00Z`) - back * dayMs).toISOString().slice(0, 10);
     const v = burnByDate[d];
     if (v != null && Number.isFinite(v) && v >= 0) vals.push(v);
@@ -50,7 +51,11 @@ export function forecastPowerBurn(
   if (vals.length < DEMAND_V2.powerBurnMinDays) {
     return { burnMcm: DEMAND_V2.embeddedPowerBurnMcm, days: 0, fallback: true };
   }
-  return { burnMcm: vals.reduce((s, v) => s + v, 0) / vals.length, days: vals.length, fallback: false };
+  return {
+    burnMcm: vals.reduce((s, v) => s + v, 0) / vals.length,
+    days: vals.length,
+    fallback: false,
+  };
 }
 
 export interface CleanResidual {
