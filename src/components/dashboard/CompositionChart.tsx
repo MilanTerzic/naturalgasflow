@@ -17,6 +17,9 @@ import { splitHungaryEntry, type MetHuNomination, type HungarySplit } from "@/li
 import { CONVERSION_MCM_TO_MWH } from "@/lib/gas/config";
 import { useFlowUnit, type FlowUnitApi } from "@/state/use-flow-unit";
 
+const BD_AREA = "#e0a33a";
+const SYSTEM_AREA = "#94a3b8";
+
 interface TooltipPayload {
   name?: string;
   value?: unknown;
@@ -56,6 +59,10 @@ export function CompositionChart({
       chart_hungary_status: hungarySplit.status,
       chart_met_nominated_mwh: nominationMwh,
       chart_production: row.supply_available ? u.conv(row.domestic_production_mcm) : null,
+      chart_bd_withdrawal:
+        row.balance_available && !row.is_forecast ? u.conv(row.storage_withdrawal_mcm) : null,
+      chart_system_gas:
+        row.balance_available && !row.is_forecast ? u.conv(row.system_gas_mcm ?? 0) : null,
       chart_required_actual: u.conv(row.required_actual_mcm),
       chart_required_forecast: u.conv(row.required_forecast_mcm),
     };
@@ -152,6 +159,28 @@ export function CompositionChart({
           stroke={PALETTE.production}
           fill={PALETTE.production}
           fillOpacity={0.72}
+          isAnimationActive={false}
+        />
+        <Area
+          type="monotone"
+          dataKey="chart_bd_withdrawal"
+          stackId="supply"
+          name="Banatski Dvor withdrawal (inferred)"
+          stroke={BD_AREA}
+          strokeDasharray="3 2"
+          fill={BD_AREA}
+          fillOpacity={0.45}
+          isAnimationActive={false}
+        />
+        <Area
+          type="monotone"
+          dataKey="chart_system_gas"
+          stackId="supply"
+          name="System gas (linepack / balancing)"
+          stroke={SYSTEM_AREA}
+          strokeDasharray="2 2"
+          fill={SYSTEM_AREA}
+          fillOpacity={0.35}
           isAnimationActive={false}
         />
         <Line

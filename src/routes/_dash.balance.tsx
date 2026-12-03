@@ -1,13 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { pageMetadata } from "@/lib/page-metadata";
 import { AlertTriangle, CalendarDays, ChevronDown, Clock3, Database } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChartCard } from "@/components/dashboard/ChartCard";
 import { CompositionChart } from "@/components/dashboard/CompositionChart";
 import { GasToPowerCard } from "@/components/dashboard/GasToPowerCard";
 import { MetHuNominationsTable } from "@/components/dashboard/MetHuNominationsTable";
-import { HuStoragePanel } from "@/components/dashboard/HuStorageChart";
+import { BANATSKI_DVOR_CAPACITY_MCM, HuStoragePanel } from "@/components/dashboard/HuStorageChart";
+import { bdStock } from "@/lib/gas/banatski-dvor";
 import { HU_STORAGE_NOTE, useHuStorage } from "@/lib/gas/use-hu-storage";
 import { listMetHuNominations } from "@/lib/met-hu-nominations.functions";
 import { fetchRbpBookings } from "@/lib/data/rbp-bookings.functions";
@@ -115,7 +116,7 @@ function BalancePage() {
             <ChartCard
               title="Serbian gas supply and demand"
               description={`Supply by route against required demand, ${rate}. Future dates show the demand forecast only.`}
-              info="Stacked areas are ENTSOG allocations by entry point. Hungary entry is split into MET's own nominated volume (entered below) and everyone else; with no nomination saved, MET counts as 0. The Bulgaria area is shown after the Bosnia share is taken off. The line is modelled Serbian demand: solid for past days, dashed for the forecast."
+              info="Stacked areas are ENTSOG allocations by entry point. Hungary entry is split into MET's own nominated volume (entered below) and everyone else; with no nomination saved, MET counts as 0. The Bulgaria area is shown after the Bosnia share is taken off. The gap up to modelled demand is split by rule: a deficit above 1 mcm/d is read as Banatski Dvor withdrawal (max 5 mcm/d), a smaller deficit, or anything beyond 5, as system gas (linepack / balancing). The line is modelled Serbian demand: solid for past days, dashed for the forecast."
               height={380}
             >
               <CompositionChart
@@ -133,7 +134,7 @@ function BalancePage() {
               loadError={nominationError}
               disabled={mode !== "live"}
             />
-            <SrbijagasHuStorageCard today={today} />
+            <SrbijagasHuStorageCard today={today} balance={balance} />
             <div className="grid gap-4 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
               <ChartCard
                 title="Belgrade temperature and demand driver"
@@ -359,8 +360,9 @@ function getFreshnessLabel({
 const loadSessionNominations = (from: string, to: string) =>
   listMetHuNominations({ data: { from, to } });
 
-function SrbijagasHuStorageCard({ today }: { today: string }) {
+function SrbijagasHuStorageCard({ today, balance }: { today: string; balance: BalanceRow[] }) {
   const { rows, isLoading, error } = useHuStorage(today, loadSessionNominations, "session");
+  const bd = useMemo(() => bdStock(balance, BANATSKI_DVOR_CAPACITY_MCM), [balance]);
   return (
     <section className="rounded-lg border bg-card p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -375,7 +377,7 @@ function SrbijagasHuStorageCard({ today }: { today: string }) {
       {isLoading ? (
         <Skeleton className="h-[300px] w-full" />
       ) : (
-        <HuStoragePanel rows={rows} height={300} />
+        <HuStoragePanel rows={rows} height={300} bd={bd} />
       )}
     </section>
   );

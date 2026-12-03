@@ -1,6 +1,7 @@
 // Demand model + balance builder.
 import { fadedBias, forecastPowerBurn, hddNonPowerDemand } from "./demand-adjust";
 import {
+  BD_WITHDRAWAL_THRESHOLD_MCM,
   BIH_SHARE,
   CURVE_DISTORTION_DEFAULT,
   CURVE_SHIFT_DEFAULT,
@@ -96,7 +97,6 @@ export function todayIso(): string {
   return isoDay(new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())));
 }
 
-const clip = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
 const clipLow = (v: number, lo: number) => (v < lo ? lo : v);
 
 export interface BuildBalanceArgs {
@@ -112,6 +112,8 @@ export interface BuildBalanceArgs {
   domesticProduction?: number;
   maxStorageInjection?: number;
   maxStorageWithdrawal?: number;
+  /** Deficit above which Banatski Dvor is assumed to withdraw, mcm/d (below: system gas). */
+  bdWithdrawalThreshold?: number;
   /** "hdd_power" only: ENTSO-E gas burn per past day, mcm/d (today and later use the forecast). */
   powerBurnByDate?: Record<string, number | null | undefined>;
   /** "hdd_power" only: bias from recent clean days, mcm/d, faded over the forecast days. */
@@ -168,6 +170,7 @@ export function buildBalance(args: BuildBalanceArgs): BalanceRow[] {
     domesticProduction = DOMESTIC_PRODUCTION_MCM,
     maxStorageInjection = MAX_STORAGE_INJECTION,
     maxStorageWithdrawal = MAX_STORAGE_WITHDRAWAL,
+    bdWithdrawalThreshold = BD_WITHDRAWAL_THRESHOLD_MCM,
     powerBurnByDate,
     biasMcm = 0,
   } = args;
@@ -324,14 +327,23 @@ export function buildBalance(args: BuildBalanceArgs): BalanceRow[] {
     const storage_imbalance_raw_mcm = balanceComputable
       ? serbian_available_supply_mcm - (demand as number)
       : 0;
-    const storage_imbalance_mcm = balanceComputable
-      ? clip(storage_imbalance_raw_mcm, -maxStorageWithdrawal, maxStorageInjection)
-      : 0;
+    // Surplus: injection up to its cap. Deficit up to the threshold: system gas (linepack /
+    // balancing), no storage action. Larger deficit: Banatski Dvor withdrawal up to its cap;
+    // anything beyond the cap is system gas too.
+    const deficit = Math.max(-storage_imbalance_raw_mcm, 0);
+    const storage_imbalance_mcm = !balanceComputable
+      ? 0
+      : storage_imbalance_raw_mcm >= 0
+        ? Math.min(storage_imbalance_raw_mcm, maxStorageInjection)
+        : deficit <= bdWithdrawalThreshold
+          ? 0
+          : -Math.min(deficit, maxStorageWithdrawal);
     const residual_gap_mcm = balanceComputable
       ? storage_imbalance_raw_mcm - storage_imbalance_mcm
       : 0;
+    const system_gas_mcm = Math.max(-residual_gap_mcm, 0);
     const storage_injection_mcm = Math.max(storage_imbalance_mcm, 0);
-    const storage_withdrawal_mcm = -Math.min(storage_imbalance_mcm, 0);
+    const storage_withdrawal_mcm = Math.max(-storage_imbalance_mcm, 0);
 
     return {
       date,
@@ -363,6 +375,7 @@ export function buildBalance(args: BuildBalanceArgs): BalanceRow[] {
       residual_gap_mcm,
       storage_injection_mcm,
       storage_withdrawal_mcm,
+      system_gas_mcm,
     };
   });
 }

@@ -69,7 +69,16 @@ export const GAS_TO_POWER_EFFICIENCY = 0.5;
 export const DOMESTIC_PRODUCTION_MCM = 0.5;
 export const BIH_SHARE = 0.07;
 export const MAX_STORAGE_INJECTION = 2.5;
+/** Banatski Dvor maximum withdrawal, mcm/d. */
 export const MAX_STORAGE_WITHDRAWAL = 5.0;
+/**
+ * A deficit (modelled demand − metered supply) above this, mcm/d, is read as Banatski Dvor
+ * withdrawal (capped at MAX_STORAGE_WITHDRAWAL); a deficit at or below it is system gas
+ * (linepack / balancing), and so is any part above the withdrawal cap.
+ */
+export const BD_WITHDRAWAL_THRESHOLD_MCM = 1.0;
+/** Banatski Dvor is assumed full on this gas day; inferred withdrawals are deducted after it. */
+export const BD_ASSUMED_FULL_ON = "2026-11-01";
 export const CURVE_SHIFT_DEFAULT = 0.0;
 export const CURVE_DISTORTION_DEFAULT = 1.0;
 export const DEMAND_FLOOR_MCM = 4.0;

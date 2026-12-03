@@ -65,6 +65,8 @@ export interface BalanceRow {
   residual_gap_mcm: number;
   storage_injection_mcm: number;
   storage_withdrawal_mcm: number;
+  /** Deficit not taken from Banatski Dvor: linepack / balancing gas, mcm/d. */
+  system_gas_mcm?: number;
 }
 
 export interface CapacityRow {

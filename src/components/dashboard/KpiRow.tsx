@@ -48,13 +48,13 @@ export function KpiRow({ balance, selectedDate }: { balance: BalanceRow[]; selec
   const storageActionHint =
     cur.storage_imbalance_mcm >= 0
       ? `Storage action: inject up to ${u.fmt(cur.storage_imbalance_mcm)} ${u.rate}`
-      : `Storage action: withdraw up to ${u.fmt(-cur.storage_imbalance_mcm)} ${u.rate}`;
+      : `Banatski Dvor withdrawal ${u.fmt(-cur.storage_imbalance_mcm)} ${u.rate} (inferred)`;
   const residualHint =
     Math.abs(cur.residual_gap_mcm) < 0.005
       ? "No residual gap after storage"
       : cur.residual_gap_mcm > 0
         ? `Residual surplus ${u.fmt(cur.residual_gap_mcm)} ${u.rate}`
-        : `Residual deficit ${u.fmt(-cur.residual_gap_mcm)} ${u.rate}`;
+        : `System gas ${u.fmt(-cur.residual_gap_mcm)} ${u.rate} (linepack / balancing)`;
   const balanceHint = supplyAvailable
     ? `${storageActionHint} · ${residualHint}`
     : "Allocation inputs are incomplete; no system balance is calculated.";

@@ -27,7 +27,8 @@ import { fetchAgsiStorage } from "@/lib/data/agsi.functions";
 import { fetchEntsogAllocations, fetchEntsogFlows } from "@/lib/data/entsog.functions";
 import { fetchEntsoeGasGeneration } from "@/lib/data/historical.functions";
 import { gasToPowerRows, recentMean, type GasToPowerRow } from "@/lib/gas/gas-to-power";
-import { GAS_TO_POWER_EFFICIENCY } from "@/lib/gas/config";
+import { BD_ASSUMED_FULL_ON, GAS_TO_POWER_EFFICIENCY } from "@/lib/gas/config";
+import { bdStock } from "@/lib/gas/banatski-dvor";
 import {
   fetchEntsogNetPositions,
   fetchEntsogRegionalFlows,
@@ -633,6 +634,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
   const flowPick = useMemo(() => pickFlowDay(flows, today), [flows, today]);
   const flowDay = flowPick.date;
   const points = useMemo(() => pointRows(flows, flowDay), [flows, flowDay]);
+  const bdEst = useMemo(() => bdStock(balance, BANATSKI_DVOR_CAPACITY_MCM), [balance]);
   const net = useMemo(() => netIntoSerbia(flows, balance, flowDay), [flows, balance, flowDay]);
   // KKD1 (Kiskundorozsma HU→RS) split into MET (saved nomination) and Others (the rest).
   const kkd1Split = useMemo(() => {
@@ -1077,10 +1079,10 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       <Section
         shot="hu-storage"
         title="Srbijagas storage balance"
-        subtitle={`Hungary: Srbijagas total stock vs start of series, daily and cumulative withdrawal (ENTSOG allocation at Kiskundorozsma, HU→RS) · Serbia: Banatski Dvor shown full at its ${BANATSKI_DVOR_CAPACITY_MCM} mcm working capacity (no daily data published)`}
+        subtitle={`Hungary: Srbijagas total stock vs start of series, daily and cumulative withdrawal (ENTSOG allocation at Kiskundorozsma, HU→RS) · Serbia: Banatski Dvor estimated from its ${BANATSKI_DVOR_CAPACITY_MCM} mcm working capacity, assumed full on ${BD_ASSUMED_FULL_ON}, minus inferred withdrawals (deficit > 1 mcm/d, max 5 mcm/d; no daily data published)`}
       >
         {huStorage.error && <Unavailable>{huStorage.error}</Unavailable>}
-        {huStorage.rows.length > 0 && <HuStoragePanel rows={huStorage.rows} height={240} />}
+        {huStorage.rows.length > 0 && <HuStoragePanel rows={huStorage.rows} height={240} bd={bdEst} />}
       </Section>
 
       <Section
@@ -1365,7 +1367,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       <Section
         shot="balance"
         title="Serbian demand, temperature and supply"
-        subtitle="mcm/d · stacked areas = supply by source (ENTSOG allocation; HU entry split by saved MET nominations; balancing / linepack = model demand − metered sources, unmetered and not published (BD storage, linepack, balancing gas, model error)) · lines = demand from Belgrade temperature (workbook regression), dashed = forecast"
+        subtitle="mcm/d · stacked areas = supply by source (ENTSOG allocation; HU entry split by saved MET nominations; gap to model demand: above 1 mcm/d = Banatski Dvor withdrawal (inferred, max 5 mcm/d), at or below 1 mcm/d or beyond 5 = system gas (linepack / balancing)) · lines = demand from Belgrade temperature (fitted HDD model), dashed = forecast"
       >
         {tempsQ.data?.error && <Unavailable>{tempsQ.data.error}</Unavailable>}
         <div className="h-[260px]">
@@ -2014,7 +2016,8 @@ const SOURCE_SERIES = [
   { key: "ru", name: "RU gas (BG route: Kireevo net + Kalotina)", color: PALETTE.bgImport },
   { key: "huOthers", name: "HU storage · Others", color: PALETTE.huOthers },
   { key: "huMet", name: "HU storage · MET", color: PALETTE.huMet },
-  { key: "bd", name: "Balancing / linepack (model residual)", color: "#94a3b8" },
+  { key: "bd", name: "Banatski Dvor withdrawal (inferred)", color: "#e0a33a" },
+  { key: "system", name: "System gas (linepack / balancing)", color: "#94a3b8" },
 ] as const;
 
 /** Supply by source for one gas day; null when the day has no complete allocation supply. */
@@ -2027,10 +2030,10 @@ function sourceMix(b: BalanceRows[number], nominations: Map<string, number>) {
     ru: b.imports_from_bulgaria_available_mcm + b.kalotina_entry_mcm,
     huMet: hu.metMcm ?? 0,
     huOthers: hu.othersMcm ?? 0,
-    // Unmetered balancing: model demand − metered sources, within the storage limits.
-    // Not attributed to Banatski Dvor (no published daily data); covers BD, linepack,
-    // balancing gas and model error alike.
+    // Model demand − metered sources, split by rule (buildBalance): a deficit above
+    // 1 mcm/d is Banatski Dvor withdrawal (max 5 mcm/d), the rest is system gas.
     bd: b.storage_withdrawal_mcm,
+    system: b.system_gas_mcm ?? 0,
     injection: b.storage_injection_mcm,
   };
 }
@@ -2078,9 +2081,9 @@ function BalanceChart({
             stackId="supply"
             stroke={s.color}
             strokeWidth={1}
-            strokeDasharray={s.key === "bd" ? "3 2" : undefined}
+            strokeDasharray={s.key === "bd" || s.key === "system" ? "3 2" : undefined}
             fill={s.color}
-            fillOpacity={s.key === "bd" ? 0.3 : 0.7}
+            fillOpacity={s.key === "bd" || s.key === "system" ? 0.35 : 0.7}
             isAnimationActive={false}
           />
         ))}
