@@ -117,13 +117,13 @@ function StorageTooltip({
   const action =
     row.storage_imbalance_mcm >= 0
       ? `Inject up to ${u.fmt(row.storage_imbalance_mcm)} ${u.rate}`
-      : `Withdraw up to ${u.fmt(-row.storage_imbalance_mcm)} ${u.rate}`;
+      : `Banatski Dvor withdrawal ${u.fmt(-row.storage_imbalance_mcm)} ${u.rate} (inferred)`;
   const residual =
     Math.abs(row.residual_gap_mcm) < 0.005
       ? "No residual gap"
       : row.residual_gap_mcm > 0
         ? `Residual surplus ${u.fmt(row.residual_gap_mcm)} ${u.rate}`
-        : `Residual deficit ${u.fmt(-row.residual_gap_mcm)} ${u.rate}`;
+        : `System gas ${u.fmt(-row.residual_gap_mcm)} ${u.rate} (linepack / balancing)`;
 
   return (
     <div className="min-w-64 rounded-lg border bg-popover p-3 text-popover-foreground text-xs shadow-lg">

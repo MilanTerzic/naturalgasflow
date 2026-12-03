@@ -13,6 +13,7 @@ import {
 } from "recharts";
 import { PALETTE } from "@/lib/gas/config";
 import type { HuStorageRow } from "@/lib/gas/srbijagas-hu-storage";
+import type { BdStock } from "@/lib/gas/banatski-dvor";
 
 const shortDay = (iso: string) =>
   new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", {
@@ -178,8 +179,11 @@ function addDaysIso(iso: string, days: number) {
 export function HuStoragePanel({
   rows,
   height = 260,
+  bd,
 }: {
   rows: HuStorageRow[];
+  /** Inferred Banatski Dvor stock; without it the store is drawn full at capacity. */
+  bd?: BdStock;
   compact?: boolean;
   height?: number;
 }) {
@@ -228,11 +232,15 @@ export function HuStoragePanel({
           <StorageTank
             id="bd"
             title="Banatski Dvor"
-            value={BANATSKI_DVOR_CAPACITY_MCM}
+            value={bd ? bd.stock : BANATSKI_DVOR_CAPACITY_MCM}
             reference={BANATSKI_DVOR_CAPACITY_MCM}
             referenceLabel="working capacity"
             color={PALETTE.kalotina}
-            foot="assumed full · no daily data"
+            foot={
+              bd?.from
+                ? `est. · −${bd.withdrawn.toFixed(1)} mcm inferred since ${shortDay(bd.from)}${bd.partial ? " (partial)" : ""}`
+                : "assumed full · no withdrawal inferred"
+            }
           />
         </div>
         <div style={{ height: Math.max(height, 220) }}>
