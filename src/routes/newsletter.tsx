@@ -866,6 +866,9 @@ function Newsletter({ today, token }: { today: string; token: string }) {
   const d1 = balance.find((b) => b.date === deliveryDay) ?? null;
   // The demand model needs a temperature; without one there is no forecast.
   const d1Temp = d1 ? (d1.avg_temperature_c ?? d1.temperature_c) : null;
+  // Today's gas day: demand forecast from today's temperature (no metered flow yet).
+  const d0 = balance.find((b) => b.date === today) ?? null;
+  const d0Temp = d0 ? (d0.avg_temperature_c ?? d0.temperature_c) : null;
   // D+1: firm capacity allocated on RBP at KKD1 (Kiskundorozsma HU→RS) for the delivery day.
   // RBP day-ahead auction results for D+1 are out (~17:30 CET) once any point carries D+1.
   const rbpD1Published = (rbpQ.data?.points ?? []).some((p) =>
@@ -1000,14 +1003,28 @@ function Newsletter({ today, token }: { today: string; token: string }) {
   const alerts = [...baseAlerts, ...arbWatch].sort((a, b) =>
     a.level === b.level ? 0 : a.level === "high" ? -1 : 1,
   );
-  const withD1 = d1Line
+  const d0Line =
+    d0 && ok(d0Temp) && ok(d0.demand_mcm)
+      ? `Serbian demand forecast for today ${today}: ${n1(d0.demand_mcm)} mcm/d at ${n1(d0Temp)} °C average temperature (Belgrade).`
+      : null;
+  const withD0 = d0Line
     ? (() => {
         const at = baseSummary.findIndex((l) => l.startsWith("Serbian demand forecast"));
         const out = [...baseSummary];
+        out.splice(at >= 0 ? at : out.length, 0, d0Line);
+        return out;
+      })()
+    : baseSummary;
+  const withD1 = d1Line
+    ? (() => {
+        const at = withD0.findIndex((l) =>
+          l.startsWith(`Serbian demand forecast for ${deliveryDay}`),
+        );
+        const out = [...withD0];
         out.splice(at >= 0 ? at + 1 : out.length, 0, d1Line, ...checkLines);
         return out;
       })()
-    : [...baseSummary, ...checkLines];
+    : [...withD0, ...checkLines];
   // Arbitrage lines follow the day-ahead price line.
   const summary = (() => {
     if (!arbLines.length) return withD1;
@@ -1121,25 +1138,31 @@ function Newsletter({ today, token }: { today: string; token: string }) {
         <h1 className="mt-1 text-[22px] font-semibold leading-tight">{longDay(today)}</h1>
         <p className="mt-0.5 text-[13px] text-muted-foreground">
           Flows for gas day {flowDay ? longDay(flowDay) : "—"}
-          {!flowPick.complete && flowDay ? " (incomplete)" : ""} · demand forecast for{" "}
+          {!flowPick.complete && flowDay ? " (incomplete)" : ""} · demand forecasts for today and{" "}
           {longDay(deliveryDay)}
         </p>
-        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
           <Kpi
-            label="Net into Serbia"
+            label={`Net into Serbia · ${flowDay ? shortDay(flowDay) : "—"}`}
             value={n1(net.net)}
             unit="mcm/d"
             delta={net.change}
             deltaLabel="vs 7d avg"
           />
           <Kpi
-            label="Demand D+1"
-            value={ok(d1Temp) ? n1(d1?.demand_mcm) : "—"}
+            label={`Demand today · ${shortDay(today)}`}
+            value={ok(d0Temp) ? n1(d0?.demand_mcm) : "—"}
             unit="mcm/d"
-            foot={ok(d1Temp) ? `${n1(d1Temp)} °C Belgrade` : "no temperature"}
+            foot={ok(d0Temp) ? `forecast · ${n1(d0Temp)} °C Belgrade` : "no temperature"}
           />
           <Kpi
-            label="Import need D+1"
+            label={`Demand tomorrow · ${shortDay(deliveryDay)}`}
+            value={ok(d1Temp) ? n1(d1?.demand_mcm) : "—"}
+            unit="mcm/d"
+            foot={ok(d1Temp) ? `forecast · ${n1(d1Temp)} °C Belgrade` : "no temperature"}
+          />
+          <Kpi
+            label={`Import need · ${shortDay(deliveryDay)}`}
             value={n1(expectD1.net)}
             unit="mcm/d"
             foot={[
