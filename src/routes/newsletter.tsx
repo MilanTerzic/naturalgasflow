@@ -53,6 +53,7 @@ import {
   PALETTE,
   DEFAULT_DEMAND_MODEL,
   DEMAND_MODEL_DEFAULT_SHIFT,
+  MAX_STORAGE_WITHDRAWAL,
   type DemandModel,
 } from "@/lib/gas/config";
 import { buildBalance, buildModelBalance, dateRangeIso } from "@/lib/gas/demand";
@@ -86,6 +87,7 @@ import {
   d1Check,
   d1CheckSentence,
   d1Expectation,
+  bdD1Withdrawal,
   d1Sentence,
   netIntoSerbia,
   pickFlowDay,
@@ -879,8 +881,17 @@ function Newsletter({ today, token }: { today: string; token: string }) {
   const metNomD1 = nomByDay.has(deliveryDay)
     ? nomByDay.get(deliveryDay)! / CONVERSION_MCM_TO_MWH
     : null;
+  // Banatski Dvor keeps withdrawing through a cold spell, so D+1 carries the recent rate.
+  const bdD1 = bdD1Withdrawal(
+    [...bdHistory, ...balance],
+    today,
+    bdEst.partial ? null : bdEst.stock,
+    MAX_STORAGE_WITHDRAWAL,
+  );
   const expectD1 = d1Expectation({
     day: deliveryDay,
+    bdWithdrawal: bdD1.mcm,
+    bdDays: bdD1.days,
     demand: d1?.demand_mcm ?? null,
     temperature: ok(d1Temp) ? d1Temp : null,
     domestic: DOMESTIC_PRODUCTION_MCM,
@@ -1128,14 +1139,15 @@ function Newsletter({ today, token }: { today: string; token: string }) {
             foot={ok(d1Temp) ? `${n1(d1Temp)} °C Belgrade` : "no temperature"}
           />
           <Kpi
-            label="Net D+1 (est.)"
+            label="Import need D+1"
             value={n1(expectD1.net)}
             unit="mcm/d"
-            foot={
+            foot={[
+              ok(expectD1.bdWithdrawal) ? `BD −${n1(expectD1.bdWithdrawal)}` : "BD n/a",
               ok(expectD1.kkdBooked)
                 ? `KKD1 ${n2(expectD1.kkdBooked)} · BG ${n1(expectD1.bgImplied)}`
-                : "KKD1 RBP: not yet"
-            }
+                : "KKD1 RBP: not yet",
+            ].join(" · ")}
           />
           <Kpi
             label={`TTF DA ${ttfHeadline?.date ? shortDay(ttfHeadline.date) : ""}`}

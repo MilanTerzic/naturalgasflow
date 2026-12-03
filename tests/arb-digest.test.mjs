@@ -80,7 +80,7 @@ test("outlook peaks, skill and technical label", () => {
   assert.equal(taLabel(d.taScore), "widening (favours BG→HU)");
   assert.match(
     digestSentences(d)[1],
-    /up to 30% BG→HU \(2026-11-27\) and 30% HU→BG \(2026-11-23\)/,
+    /open window: BG→HU 30% \(2026-11-27\), HU→BG 30% \(2026-11-23\)/,
   );
   assert.equal(arbDigest(rows).taScore, null);
 });

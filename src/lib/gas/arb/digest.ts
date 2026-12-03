@@ -166,7 +166,11 @@ export function digestSentences(d: ArbDigest | null): string[] {
   out.push(`${parts.join("; ")}.`);
   if (d.peakBgHu && d.peakHuBg)
     out.push(
-      `Arbitrage outlook (next ${d.outlook.length} days): window probability up to ${pc(d.peakBgHu.p)} BG→HU (${d.peakBgHu.date}) and ${pc(d.peakHuBg.p)} HU→BG (${d.peakHuBg.date}).`,
+      `Arbitrage outlook (next ${d.outlook.length} days), highest chance of an open window: ` +
+        [[d.peakBgHu, "BG→HU"] as const, [d.peakHuBg, "HU→BG"] as const]
+          .map(([pk, dir]) => (pk.p > 0 ? `${dir} ${pc(pk.p)} (${pk.date})` : `${dir} none`))
+          .join(", ") +
+        ".",
     );
   return out;
 }
