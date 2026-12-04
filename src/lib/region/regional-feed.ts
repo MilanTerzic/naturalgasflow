@@ -1,6 +1,7 @@
 // Pure helpers for the Balkan regional ENTSOG feed. No network access here, so the
 // matching and unit rules are unit-testable (tests/region-feed.test.mjs).
 
+import { isPlausiblePointMcm } from "../gas/units";
 import { CONVERSION_MCM_TO_KWH } from "../gas/config";
 import { CORRIDOR_BY_ID, matchCorridors, type CountryCode } from "./registry";
 
@@ -212,7 +213,9 @@ export function toMcmPerDay(value: number, unit: string | null | undefined): num
   };
   const factor = perDay[u];
   if (factor === undefined) return null;
-  return (value * factor) / CONVERSION_MCM_TO_KWH;
+  const mcm = (value * factor) / CONVERSION_MCM_TO_KWH;
+  // Publication errors (scale or unit wrong at the TSO) are dropped like unknown units.
+  return isPlausiblePointMcm(mcm) ? mcm : null;
 }
 
 export interface RegionalDay {
