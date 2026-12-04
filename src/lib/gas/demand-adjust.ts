@@ -15,11 +15,17 @@ const daysBetween = (a: string, b: string) =>
   Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / dayMs);
 
 /** The fitted HDD curve with the embedded power burn removed from the base, mcm/d. */
+/** Temperature-driven part of the HDD curve, with the cold-day bend, mcm/d. */
+export function hddHeatingMcm(avgTempC: number): number {
+  const m = DEMAND_HDD_MODEL;
+  const hdd = Math.max(m.baseTempC - avgTempC, 0);
+  const steep = Math.min(hdd, m.coldKneeHdd);
+  return m.perHddMcm * steep + m.coldPerHddMcm * Math.max(hdd - m.coldKneeHdd, 0);
+}
+
 export function hddNonPowerDemand(avgTempC: number): number {
   const m = DEMAND_HDD_MODEL;
-  return (
-    m.baseMcm - DEMAND_V2.embeddedPowerBurnMcm + m.perHddMcm * Math.max(m.baseTempC - avgTempC, 0)
-  );
+  return m.baseMcm - DEMAND_V2.embeddedPowerBurnMcm + hddHeatingMcm(avgTempC);
 }
 
 export interface PowerBurnForecast {
