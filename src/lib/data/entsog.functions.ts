@@ -1,11 +1,7 @@
 // ENTSOG Transparency Platform — operational data, no token.
 import { createServerFn } from "@tanstack/react-start";
-import {
-  ENTSOG_POINT_DIRECTIONS,
-  mwhPerDayToMcmPerDay,
-  type FlowPoint,
-} from "@/lib/gas/config";
-import { energyPerDayToMwh } from "@/lib/gas/units";
+import { ENTSOG_POINT_DIRECTIONS, mwhPerDayToMcmPerDay, type FlowPoint } from "@/lib/gas/config";
+import { energyPerDayToMwh, isPlausiblePointMcm, MAX_PLAUSIBLE_POINT_MCM } from "@/lib/gas/units";
 import type { FlowPointOperationalSource, FlowRow } from "@/lib/gas/types";
 
 interface FetchFlowArgs {
@@ -26,16 +22,9 @@ interface EntsogOperationalRow {
   lastUpdateDateTime?: string;
 }
 
-type OperationalIndicator =
-  | "Physical Flow"
-  | "Allocation"
-  | "Renomination"
-  | "Nomination";
+type OperationalIndicator = "Physical Flow" | "Allocation" | "Renomination" | "Nomination";
 
-type PrimaryOperationalSource = Extract<
-  FlowPointOperationalSource,
-  "physical_flow" | "allocation"
->;
+type PrimaryOperationalSource = Extract<FlowPointOperationalSource, "physical_flow" | "allocation">;
 
 const POINT_KEYS = Object.keys(ENTSOG_POINT_DIRECTIONS) as FlowPoint[];
 
@@ -128,6 +117,7 @@ async function fetchPoint(
   const byDate = new Map<string, DailyPick>();
   const droppedUnits = new Set<string>();
   let dropped = 0;
+  const implausible: string[] = [];
   for (const r of rows) {
     if (r.value == null || !r.periodFrom) continue;
     const date = r.periodFrom.slice(0, 10);
@@ -140,6 +130,12 @@ async function fetchPoint(
       continue;
     }
     const mcm = mwhPerDayToMcmPerDay(mwh);
+    // A publication error (e.g. a wrong unit or scale at the TSO) is dropped, so an earlier
+    // revision or the next source (allocation, nomination) is used instead of an absurd number.
+    if (!isPlausiblePointMcm(mcm)) {
+      implausible.push(`${date} ${Math.round(mcm).toLocaleString("en-US")}`);
+      continue;
+    }
 
     const lastUpdate = r.lastUpdateDateTime ?? "";
     const prev = byDate.get(date);
@@ -156,6 +152,11 @@ async function fetchPoint(
   if (dropped > 0) {
     issues.push(
       `ENTSOG ${indicator} ${pd}: ${dropped} value(s) dropped, unknown unit ${Array.from(droppedUnits).join(", ")}.`,
+    );
+  }
+  if (implausible.length > 0) {
+    issues.push(
+      `ENTSOG ${indicator} ${pd}: implausible value(s) dropped (> ${MAX_PLAUSIBLE_POINT_MCM} mcm/d): ${implausible.join(", ")}.`,
     );
   }
   return byDate;
@@ -362,8 +363,7 @@ async function fetchEntsogOperationalSeries({
             const freshRank = sourceRank(freshSource, primarySource);
             const prevRank = sourceRank(prevSource, primarySource);
             useFresh =
-              freshRank > prevRank ||
-              (freshRank === prevRank && freshUpdated >= prevUpdated);
+              freshRank > prevRank || (freshRank === prevRank && freshUpdated >= prevUpdated);
           }
 
           const chosenRow = useFresh ? fresh : prev;
