@@ -4,6 +4,7 @@ import {
   cleanResiduals,
   fadedBias,
   forecastPowerBurn,
+  hddHeatingMcm,
   hddNonPowerDemand,
 } from "./demand-adjust";
 import {
@@ -70,8 +71,7 @@ export function forecastDemand(
 
 /** The fitted heating-degree-day curve, mcm/d. */
 export function hddDemand(avgTempC: number): number {
-  const m = DEMAND_HDD_MODEL;
-  return m.baseMcm + m.perHddMcm * Math.max(m.baseTempC - avgTempC, 0);
+  return DEMAND_HDD_MODEL.baseMcm + hddHeatingMcm(avgTempC);
 }
 
 const isoDay = (d: Date) => {
