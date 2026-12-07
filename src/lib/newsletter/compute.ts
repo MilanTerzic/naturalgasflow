@@ -421,10 +421,11 @@ export function d1Sentence(e: D1Expectation, domestic: number): string | null {
   const bd =
     e.bdWithdrawal === null
       ? "; Banatski Dvor not deducted, no complete recent balance to estimate it"
-      : ` − ${f1(e.bdWithdrawal)} Banatski Dvor withdrawal (mean of the last ${e.bdDays} complete days)`;
+      : ` − ${f1(e.bdWithdrawal)} Banatski Dvor withdrawal`;
+  // The demand figure itself is in the demand line just above; not repeated here.
   let text =
     `Import need for ${e.day}: ≈ ${f1(e.net)} mcm/d net into Serbia ` +
-    `(demand ${f1(e.demand!)} − ${f1(domestic)} domestic production${bd}).`;
+    `(demand − ${f1(domestic)} domestic production${bd}).`;
   if (e.kkdBooked !== null) {
     text +=
       ` Kiskundorozsma HU→RS booked on RBP: ${f2(e.kkdBooked)} mcm/d` +
@@ -469,8 +470,8 @@ export function d1CheckSentence(c: D1Check | null): string | null {
   if (!c) return null;
   const sign = c.error >= 0 ? "+" : "−";
   return (
-    `D+1 check (${c.forDay}): expected ${f1(c.expected)} mcm/d on ${c.madeOn}, actual ${f1(c.actual)} mcm/d ` +
-    `(${sign}${f1(Math.abs(c.error))}; positive = more gas came in than expected).`
+    `D+1 check, gas day ${c.forDay}: expected ${f1(c.expected)} mcm/d, actual ${f1(c.actual)} mcm/d ` +
+    `(${sign}${f1(Math.abs(c.error))}).`
   );
 }
 

@@ -309,5 +309,5 @@ test("D+1 import need deducts the recent Banatski Dvor withdrawal, capped by sto
     metNominated: null,
   });
   assert.ok(Math.abs(e.net - 14.7) < 1e-9);
-  assert.match(d1Sentence(e, 0.5), /demand 17\.2 − 0\.5 domestic production − 2\.0 Banatski Dvor/);
+  assert.match(d1Sentence(e, 0.5), /\(demand − 0\.5 domestic production − 2\.0 Banatski Dvor withdrawal\)/);
 });

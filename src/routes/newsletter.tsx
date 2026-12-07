@@ -55,7 +55,6 @@ import {
   PALETTE,
   DEFAULT_DEMAND_MODEL,
   DEMAND_MODEL_DEFAULT_SHIFT,
-  DEMAND_V2,
   MAX_STORAGE_WITHDRAWAL,
   type DemandModel,
 } from "@/lib/gas/config";
@@ -908,28 +907,12 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     net,
     points,
     deliveryDay,
-    demandD1:
-      d1 && ok(d1Temp)
-        ? {
-            demand: d1.demand_mcm,
-            temperature: d1Temp,
-            // Pure swap: the model's embedded 0.45 mcm/d average burn replaced by the forecast
-            // burn. hdd_power also adds a clean-day bias, which would mix a second effect in.
-            withPower:
-              DEFAULT_DEMAND_MODEL === "hdd_power" ||
-              !ok(d1.demand_mcm) ||
-              !ok(powerInputs.powerBurnAhead[deliveryDay])
-                ? null
-                : d1.demand_mcm! -
-                  DEMAND_V2.embeddedPowerBurnMcm +
-                  (powerInputs.powerBurnAhead[deliveryDay] as number),
-            powerBurn: powerInputs.powerBurnAhead[deliveryDay] ?? null,
-          }
-        : null,
+    // Demand (today and D+1) is one combined line, added below.
+    demandD1: null,
     today,
     priceDays,
-    storageRs: storageRs ?? storageEu,
-    storageScope: storageRs ? "rs" : "eu",
+    // Storage is in its own sections (§3, §12); no AGSI line in the summary.
+    storageRs: null,
   });
   const d1Line = d1Sentence(expectD1, DOMESTIC_PRODUCTION_MCM);
   // The D+1 expectation follows the demand-forecast line.
@@ -948,7 +931,8 @@ function Newsletter({ today, token }: { today: string; token: string }) {
   const newsView = newsQ.data?.overall;
   const arbLines = [
     ...arbitrageSentences(arb),
-    ...digestSentences(digest),
+    // Spread line only; the 7-day arbitrage outlook stays in §8.
+    ...digestSentences(digest).slice(0, 1),
     ...(newsView
       ? [`AI news view (Gemini, ${newsView.confidence} confidence): ${newsView.headline}`]
       : []),
@@ -968,7 +952,9 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       { coldMaxC: 0, days: PAST_DAYS },
     ),
   );
-  const checkLines = [checkLine, accuracyLine].filter((l): l is string => !!l);
+  // Accuracy over 14 days is model diagnostics: kept on the page, not in the email summary.
+  void accuracyLine;
+  const checkLines = [checkLine].filter((l): l is string => !!l);
   // Early warnings on top of the day-ahead threshold: cheapest route into Serbia switching,
   // transit routes closing in or near break-even, and the 7-day window outlook.
   const arbWatch = arbitrageWatch({
@@ -1006,31 +992,31 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       .map((r) => ({ short: r.route.short, netMargin: r.netMargin!, day: r.deliveryDay })),
     priceDays,
   });
-  const alerts = [...baseAlerts, ...arbWatch].sort((a, b) =>
-    a.level === b.level ? 0 : a.level === "high" ? -1 : 1,
-  );
-  const d0Line =
+  // The TTF day-on-day move is already in "What changed"; not repeated as an alert.
+  const alerts = [
+    ...baseAlerts.filter((x) => !x.text.startsWith("TTF day-ahead")),
+    ...arbWatch,
+  ].sort((a, b) => (a.level === b.level ? 0 : a.level === "high" ? -1 : 1));
+  // One demand line for today and D+1 (Belgrade temperature), then the D+1 import need and
+  // yesterday's D+1 check, all ahead of the price line.
+  const demandParts = [
     d0 && ok(d0Temp) && ok(d0.demand_mcm)
-      ? `Serbian demand forecast for today ${today}: ${n1(d0.demand_mcm)} mcm/d at ${n1(d0Temp)} °C average temperature (Belgrade).`
-      : null;
-  const withD0 = d0Line
-    ? (() => {
-        const at = baseSummary.findIndex((l) => l.startsWith("Serbian demand forecast"));
-        const out = [...baseSummary];
-        out.splice(at >= 0 ? at : out.length, 0, d0Line);
-        return out;
-      })()
-    : baseSummary;
-  const withD1 = d1Line
-    ? (() => {
-        const at = withD0.findIndex((l) =>
-          l.startsWith(`Serbian demand forecast for ${deliveryDay}`),
-        );
-        const out = [...withD0];
-        out.splice(at >= 0 ? at + 1 : out.length, 0, d1Line, ...checkLines);
-        return out;
-      })()
-    : [...withD0, ...checkLines];
+      ? `today ${n1(d0.demand_mcm)} mcm/d at ${n1(d0Temp)} °C`
+      : null,
+    d1 && ok(d1Temp) && ok(d1.demand_mcm)
+      ? `${deliveryDay} ${n1(d1.demand_mcm)} mcm/d at ${n1(d1Temp)} °C`
+      : null,
+  ].filter((x): x is string => !!x);
+  const demandLine = demandParts.length
+    ? `Serbian demand forecast (Belgrade temperature): ${demandParts.join("; ")}.`
+    : null;
+  const withD1 = (() => {
+    const add = [demandLine, d1Line, ...checkLines].filter((l): l is string => !!l);
+    const at = baseSummary.findIndex((l) => l.startsWith("Day-ahead for delivery"));
+    const out = [...baseSummary];
+    out.splice(at >= 0 ? at : out.length, 0, ...add);
+    return out;
+  })();
   // Arbitrage lines follow the day-ahead price line.
   const summary = (() => {
     if (!arbLines.length) return withD1;
