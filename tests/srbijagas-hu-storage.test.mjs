@@ -57,3 +57,14 @@ test("Others stops at the first unpublished allocation day; MET continues", () =
   assert.equal(rows[3].met, 25);
   assert.equal(rows[3].total, null);
 });
+
+test("gas added to Others later is counted from its day onward", () => {
+  const a = {
+    others: { date: "2026-12-01", mcm: 100 },
+    met: { date: "2026-12-01", mcm: 0 },
+    othersAdded: [{ date: "2026-12-03", mcm: 13 }],
+  };
+  const entry = new Map([["2026-12-01", 1], ["2026-12-02", 1], ["2026-12-03", 1], ["2026-12-04", 1]]);
+  const rows = buildHuStorage({ huEntryMcm: entry, nominationsMwh: new Map(), to: "2026-12-04", anchors: a });
+  assert.deepEqual(rows.map((r) => r.others), [99, 98, 110, 109]);
+});

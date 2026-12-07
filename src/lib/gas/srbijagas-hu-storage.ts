@@ -13,13 +13,17 @@ import { CONVERSION_MCM_TO_MWH } from "./config";
 export interface HuStorageAnchors {
   others: { date: string; mcm: number };
   met: { date: string; mcm: number };
+  /** Gas added to Others later on, counted from the start of `date` onward, mcm. */
+  othersAdded?: Array<{ date: string; mcm: number }>;
 }
 
 export const HU_STORAGE_ANCHORS: HuStorageAnchors = {
   /** Others stock at the start of this gas day, mcm. */
-  others: { date: "2026-10-01", mcm: 227 },
+  others: { date: "2026-10-01", mcm: 201 },
   /** MET stock at the start of this gas day, mcm. */
   met: { date: "2026-11-24", mcm: 25.06 },
+  /** +13 mcm added to Others in early Dec 2026 (Milan, 7 Dec); counted from 7 Dec. */
+  othersAdded: [{ date: "2026-12-07", mcm: 13 }],
 };
 
 export interface HuStorageRow {
@@ -83,6 +87,8 @@ export function buildHuStorage(args: {
     const out = metOut(date);
     let othersOut: number | null = null;
     let overNomination = false;
+    if (others !== null && date >= anchors.others.date)
+      for (const add of anchors.othersAdded ?? []) if (add.date === date) others += add.mcm;
     if (date < anchors.others.date) {
       // before the Others opening: nothing to subtract yet
     } else if (others !== null && entry !== null && entry !== undefined && Number.isFinite(entry)) {
