@@ -17,9 +17,9 @@ export const NEWSLETTER_SECTIONS = [
   { id: "arbitrage", title: "Regional arbitrage & transport economics" },
   { id: "arbitrage-analytics", title: "HU ↔ BG arbitrage analytics" },
   { id: "news-brief", title: "Market news & AI view" },
-  { id: "capacity", title: "Capacity and bookings" },
   { id: "storage", title: "Gas storage" },
   { id: "gas-to-power", title: "Gas-to-power" },
+  { id: "capacity", title: "Capacity and bookings" },
 ] as const;
 
 export type NewsletterSectionId = (typeof NEWSLETTER_SECTIONS)[number]["id"];

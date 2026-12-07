@@ -911,7 +911,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     demandD1: null,
     today,
     priceDays,
-    // Storage is in its own sections (§4, §12); no AGSI line in the summary.
+    // Storage is in its own sections (§4, §11); no AGSI line in the summary.
     storageRs: null,
   });
   const d1Line = d1Sentence(expectD1, DOMESTIC_PRODUCTION_MCM);
@@ -1505,29 +1505,6 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       </Section>
 
       <Section
-        shot="capacity"
-        title="Capacity and bookings"
-        subtitle={`Firm technical vs firm booked capacity (ENTSOG), mcm/d, gas day ${flowDay ?? "—"} · RBP auction allocations for ${shortDay(today)} and ${shortDay(deliveryDay)}`}
-      >
-        <CapacityTable
-          values={values}
-          rbp={rbpQ.data?.points ?? []}
-          today={today}
-          deliveryDay={deliveryDay}
-          history={pipeHistory}
-        />
-        <p className="mt-2 text-[11px] text-muted-foreground">
-          Pipe = last {pipeHistory.length} gas days: filled area = flow, pipe height = firm
-          technical capacity (dashed line where technical changed).
-        </p>
-        {rbpQ.isError && (
-          <div className="mt-2">
-            <Unavailable>RBP bookings unavailable.</Unavailable>
-          </div>
-        )}
-      </Section>
-
-      <Section
         shot="storage"
         title="Gas storage (AGSI+)"
         subtitle="Latest published gas day · Δ = percentage points vs one week earlier · net = injection − withdrawal, GWh/d"
@@ -1547,6 +1524,29 @@ function Newsletter({ today, token }: { today: string; token: string }) {
           </Unavailable>
         ) : (
           <GasToPowerBlock rows={g2pRows} ahead={g2pAhead} balance={balance} />
+        )}
+      </Section>
+
+      <Section
+        shot="capacity"
+        title="Capacity and bookings"
+        subtitle={`Firm technical vs firm booked capacity (ENTSOG), mcm/d, gas day ${flowDay ?? "—"} · RBP auction allocations for ${shortDay(today)} and ${shortDay(deliveryDay)}`}
+      >
+        <CapacityTable
+          values={values}
+          rbp={rbpQ.data?.points ?? []}
+          today={today}
+          deliveryDay={deliveryDay}
+          history={pipeHistory}
+        />
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          Pipe = last {pipeHistory.length} gas days: filled area = flow, pipe height = firm
+          technical capacity (dashed line where technical changed).
+        </p>
+        {rbpQ.isError && (
+          <div className="mt-2">
+            <Unavailable>RBP bookings unavailable.</Unavailable>
+          </div>
         )}
       </Section>
 

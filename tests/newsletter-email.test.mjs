@@ -53,6 +53,6 @@ test("older pages without metadata sections fall back to the shared list", () =>
     images: [{ id: "storage" }],
     fallbackSections: fallback,
   });
-  assert.match(html, /§12<\/span> Gas storage/);
+  assert.match(html, /§11<\/span> Gas storage/);
   assert.ok(!html.includes("What changed"));
 });
