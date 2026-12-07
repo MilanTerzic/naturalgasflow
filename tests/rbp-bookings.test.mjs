@@ -46,3 +46,46 @@ test("aggregation: monthly covers every day, day-ahead only its day; no allocati
   assert.equal(days[1].byProduct["Day ahead"], 0.5);
   assert.equal(unpublished, 1);
 });
+
+import { dailyBookings, dayAheadStatus, rbpDirection, RBP_KKD1 } from "../src/lib/rbp/bookings.ts";
+
+const da = (o) => ({
+  auctionCode: "a", point: RBP_KKD1, product: "Day ahead", status: "Closed",
+  from: "2026-12-07", to: "2026-12-08", exitTso: "FGSZ Zrt.", entryTso: "Transportgas Srbija doo",
+  offeringTso: "FGSZ.TSO", unit: "kWh/h", offeredMcm: 13.4, allocatedMcm: 4.59, ...o,
+});
+
+test("KKD1: FGSZ HU-exit day-ahead bookings are tracked as HU→RS flow", () => {
+  const list = dailyBookings([da({})], ["2026-12-07"]);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].tso, "FGSZ");
+  assert.equal(list[0].direction, "HU→RS (flow)");
+  assert.equal(rbpDirection(da({ exitTso: "Transportgas Srbija doo", entryTso: "FGSZ Zrt." })).reverse, true);
+});
+
+test("KKD2: FGSZ rows mirror Gastrans bundled auctions and are not counted twice", () => {
+  const kkd2 = { point: "Kiskundorozsma 2", exitTso: "FGSZ Zrt.", entryTso: "Gastrans d.o.o. Novi Sad", allocatedMcm: 0.01 };
+  const list = dailyBookings(
+    [da({ ...kkd2, offeringTso: "FGSZ.TSO" }), da({ ...kkd2, offeringTso: "Gastrans d.o.o. Novi Sad", auctionCode: "b" })],
+    ["2026-12-07"],
+  );
+  assert.equal(list.length, 1);
+  assert.equal(list[0].tso, "Gastrans");
+});
+
+test("D+1 day-ahead results are final only when yesterday's auction set is all closed", () => {
+  const row = (day, status, code) => ({
+    productType: "Day ahead", status, auctionCode: code, offeringTSO: "X",
+    capacityValidFromUTC: `${day}T05:00:00`,
+  });
+  const prev = [row("2026-12-07", "Closed", "1"), row("2026-12-07", "Closed", "2"), row("2026-12-07", "Cancelled", "3")];
+  assert.equal(dayAheadStatus(prev, "2026-12-08").final, false); // nothing for D+1 yet
+  // first round closed, second round not listed yet
+  assert.equal(dayAheadStatus([...prev, row("2026-12-08", "Closed", "4"), row("2026-12-08", "Cancelled", "5")], "2026-12-08").final, false);
+  // second round open
+  assert.equal(dayAheadStatus([...prev, row("2026-12-08", "Closed", "4"), row("2026-12-08", "Cancelled", "5"), row("2026-12-08", "Open", "6")], "2026-12-08").final, false);
+  const done = dayAheadStatus([...prev, row("2026-12-08", "Closed", "4"), row("2026-12-08", "Cancelled", "5"), row("2026-12-08", "Closed", "6")], "2026-12-08");
+  assert.deepEqual([done.done, done.pending, done.expected, done.final], [3, 0, 3, true]);
+  // monthly products never count
+  assert.equal(dayAheadStatus([{ ...row("2026-12-08", "Closed", "m"), productType: "Monthly" }], "2026-12-08").final, false);
+});
