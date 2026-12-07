@@ -1,7 +1,7 @@
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { pageMetadata } from "@/lib/page-metadata";
 import { useEffect, useState } from "react";
-import { Fuel } from "lucide-react";
+import { Flame } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -126,7 +126,7 @@ function LoginPage() {
         <div className="mb-6 flex justify-center">
           <div className="inline-flex items-center gap-3 text-left">
             <div className="flex h-10 w-10 items-center justify-center rounded-lg border bg-primary/10 text-primary">
-              <Fuel className="h-5 w-5" />
+              <Flame className="h-5 w-5" />
             </div>
             <div>
               <h1 className="font-semibold tracking-tight text-foreground">

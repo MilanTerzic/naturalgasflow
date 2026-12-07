@@ -6,7 +6,7 @@ import {
   useNavigate,
   useRouter,
 } from "@tanstack/react-router";
-import { Fuel, LogOut } from "lucide-react";
+import { Flame, LogOut } from "lucide-react";
 import { FlowTape } from "@/components/dashboard/FlowTape";
 import { FlowUnitToggle } from "@/components/dashboard/FlowUnitToggle";
 import { DataHealthPill } from "@/components/health/DataHealthPill";
@@ -56,7 +56,7 @@ function DashLayout() {
           <div className="flex flex-col gap-2 px-3 py-2 sm:gap-3 sm:px-4 sm:py-3 xl:flex-row xl:items-center xl:justify-between">
             <div className="flex min-w-0 items-start gap-3">
               <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border bg-primary/10 text-primary">
-                <Fuel className="h-4 w-4" aria-hidden="true" />
+                <Flame className="h-4 w-4" aria-hidden="true" />
               </div>
               <div className="min-w-0">
                 <h1 className="truncate text-base font-semibold tracking-tight text-foreground">
