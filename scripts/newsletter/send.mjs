@@ -217,6 +217,8 @@ async function main() {
     info.awaiting?.length ? `No next-day price yet: ${info.awaiting.join(", ")}.` : "",
     info.waitFor?.length ? `Not published at send time: ${info.waitFor.join(", ")}.` : "",
   ].filter(Boolean);
+  // Data-status notes go to the Actions log only; readers don't see them.
+  for (const n of notes) console.log(n);
   const { html, text } = buildEmail({
     today,
     info,

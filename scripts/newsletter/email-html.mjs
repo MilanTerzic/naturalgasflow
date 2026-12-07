@@ -22,7 +22,11 @@ export function sectionList(info, fallback) {
   if (Array.isArray(info?.sections) && info.sections.length) {
     return info.sections
       .filter((s) => s && typeof s.id === "string")
-      .map((s, i) => ({ id: s.id, n: Number.isFinite(s.n) ? s.n : i + 1, title: String(s.title ?? s.id) }));
+      .map((s, i) => ({
+        id: s.id,
+        n: Number.isFinite(s.n) ? s.n : i + 1,
+        title: String(s.title ?? s.id),
+      }));
   }
   return fallback.map((s, i) => ({ ...s, n: i + 1 }));
 }
@@ -33,7 +37,7 @@ const label = (s) => `§${s.n} ${s.title}`;
  * @param {object} args
  * @param {string} args.today
  * @param {object} args.info    page metadata (headline, summary, alerts, flowDay, ...)
- * @param {string[]} args.notes  lines about missing or late data
+ * @param {string[]} args.notes  lines about missing or late data (logged by send.mjs, not shown)
  * @param {Array<{id: string}>} args.images  rendered sections, in order
  * @param {Array<{id: string, title: string}>} args.fallbackSections
  */
@@ -41,15 +45,10 @@ export function buildEmail({ today, info, notes, images, fallbackSections }) {
   const sections = sectionList(info, fallbackSections);
   const byId = new Map(sections.map((s) => [s.id, s]));
   const shown = images.map(({ id }) => byId.get(id) ?? { id, n: "?", title: id });
-  const missingSections = sections.filter((s) => !images.some((im) => im.id === s.id));
   const headline = typeof info.headline === "string" && info.headline ? info.headline : null;
   const alerts = Array.isArray(info.alerts) ? info.alerts : [];
   const summary = Array.isArray(info.summary) ? info.summary : [];
   const td = `font-family:Segoe UI,Arial,sans-serif;color:${FG};`;
-
-  const contents = shown
-    .map((s) => `<span style="white-space:nowrap;">${escapeHtml(label(s))}</span>`)
-    .join(` <span style="color:${MUTED};">·</span> `);
 
   const html = `<!doctype html>
 <html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:o="urn:schemas-microsoft-com:office:office">
@@ -85,14 +84,6 @@ ${alerts.map((a) => `<div style="font-size:15px;line-height:1.5;margin-top:4px;c
 <ul style="font-size:16px;line-height:1.55;padding-left:20px;margin:14px 0 0;color:${FG};">
 ${summary.map((line) => `<li style="margin-bottom:8px;">${escapeHtml(line)}</li>`).join("\n")}
 </ul>
-${notes.map((n) => `<p style="font-size:14px;color:#e5a13a;margin:8px 0 0;">${escapeHtml(n)}</p>`).join("\n")}
-<p style="font-size:13px;line-height:1.5;color:${MUTED};margin:16px 0 0;">In this issue: ${contents}</p>
-${
-  missingSections.length
-    ? `<p style="font-size:13px;line-height:1.5;color:#e5a13a;margin:6px 0 0;">Not rendered today: ${missingSections.map((s) => escapeHtml(label(s))).join(", ")}.</p>`
-    : ""
-}
-<p style="font-size:13px;line-height:1.5;color:${MUTED};margin:6px 0 0;">Feedback: reply and quote the section number, e.g. &ldquo;§4: add CEGH month-ahead&rdquo;.</p>
 </td></tr>
 ${shown
   .map(
@@ -113,12 +104,6 @@ ${shown
     ...(headline ? [`WHAT CHANGED: ${headline}`, ""] : []),
     ...(alerts.length ? ["ALERTS", ...alerts, ""] : []),
     ...summary,
-    "",
-    ...notes,
-    ...(notes.length ? [""] : []),
-    `In this issue: ${shown.map(label).join(" · ")}`,
-    ...(missingSections.length ? [`Not rendered today: ${missingSections.map(label).join(", ")}`] : []),
-    "Feedback: reply and quote the section number, e.g. \"§4: ...\".",
   ].join("\n");
 
   return { html, text };
