@@ -50,8 +50,8 @@ const POLL_MS = 3 * 60_000;
 // from the page (src/lib/newsletter/headline.ts) so "§4" means the same block every day.
 const FALLBACK_SECTIONS = [
   { id: "glance", title: "At a glance" },
-  { id: "hu-storage", title: "Srbijagas storage balance" },
   { id: "bookings", title: "Daily bookings tracker" },
+  { id: "hu-storage", title: "Srbijagas storage balance" },
   { id: "map-flows", title: "Balkan physical flows map" },
   { id: "flows", title: "Serbian border points" },
   { id: "prices", title: "Day-ahead hub prices" },
@@ -217,6 +217,8 @@ async function main() {
     info.awaiting?.length ? `No next-day price yet: ${info.awaiting.join(", ")}.` : "",
     info.waitFor?.length ? `Not published at send time: ${info.waitFor.join(", ")}.` : "",
   ].filter(Boolean);
+  // Data-status notes go to the Actions log only; readers don't see them.
+  for (const n of notes) console.log(n);
   const { html, text } = buildEmail({
     today,
     info,

@@ -22,8 +22,7 @@ test("section numbers come from the page and stay fixed when a section is missin
   });
   assert.match(html, /§6<\/span> Day-ahead hub prices/);
   assert.match(html, /cid:prices/);
-  assert.match(text, /In this issue: §1 At a glance · §6 Day-ahead hub prices/);
-  assert.match(text, /Not rendered today: §2 Srbijagas storage balance/);
+  assert.ok(!/In this issue|Not rendered today|Feedback/.test(text + html));
   assert.match(text, /^WHAT CHANGED: Net into Serbia/m);
 });
 
@@ -40,6 +39,7 @@ test("Outlook-safe markup and escaped text", () => {
   assert.match(html, /width="728"/);
   assert.match(html, /Line &lt;one&gt; &amp; two/);
   assert.ok(!html.includes("<one>"));
+  assert.ok(!html.includes("Unavailable at send time"));
 });
 
 test("older pages without metadata sections fall back to the shared list", () => {
