@@ -22,8 +22,8 @@ export const HU_STORAGE_ANCHORS: HuStorageAnchors = {
   others: { date: "2026-10-01", mcm: 201 },
   /** MET stock at the start of this gas day, mcm. */
   met: { date: "2026-11-24", mcm: 25.06 },
-  /** +13 mcm added to Others in early Dec 2026 (Milan, 7 Dec); counted from 7 Dec. */
-  othersAdded: [{ date: "2026-12-07", mcm: 13 }],
+  /** +13 mcm added to Others in early Dec 2026 (Milan, 7 Dec); counted from 5 Dec. */
+  othersAdded: [{ date: "2026-12-05", mcm: 13 }],
 };
 
 export interface HuStorageRow {
