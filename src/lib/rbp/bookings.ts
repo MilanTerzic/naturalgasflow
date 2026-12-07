@@ -183,7 +183,7 @@ export function aggregateByDay(
 
 // ------------------------------------------------------------------ daily bookings by TSO
 
-export type RbpTsoGroup = "Gastrans" | "Transportgas Srbija";
+export type RbpTsoGroup = "Gastrans" | "Transportgas Srbija" | "FGSZ";
 
 export interface DailyBooking {
   /** Gas day the capacity is valid for. */
@@ -197,8 +197,22 @@ export interface DailyBooking {
   auctions: number;
 }
 
-const tsoGroup = (name: string): RbpTsoGroup | null =>
-  /gastrans/i.test(name) ? "Gastrans" : /transportgas/i.test(name) ? "Transportgas Srbija" : null;
+/** RBP spells KKD1 (Kiskundorozsma HU→RS into Transportgas) like this. */
+export const RBP_KKD1 = "Kiskundorozsma (HU) / Kiskundorozsma (RS)";
+
+/**
+ * Offering TSO → tracker group. FGSZ ("FGSZ.TSO") counts only at KKD1: there it sells the
+ * HU exit side on its own (Transportgas sells the RS entry separately). At Kiskundorozsma 2
+ * FGSZ's rows mirror Gastrans' bundled auctions, so taking them too would double-count.
+ */
+const tsoGroup = (name: string, point: string): RbpTsoGroup | null =>
+  /gastrans/i.test(name)
+    ? "Gastrans"
+    : /transportgas/i.test(name)
+      ? "Transportgas Srbija"
+      : /fgsz/i.test(name) && point === RBP_KKD1
+        ? "FGSZ"
+        : null;
 
 const nameHas = (name: string, re: RegExp) => re.test(name);
 
@@ -222,6 +236,14 @@ export function rbpDirection(a: RbpAllocation): { label: string; reverse: boolea
     if (gt(ex) && hu(en)) return { label: "RS→HU", reverse: false };
     if (hu(ex) && gt(en)) return { label: "HU→RS", reverse: true };
   }
+  if (a.point === RBP_KKD1) {
+    if (hu(ex) && tg(en)) return { label: "HU→RS", reverse: false };
+    if (tg(ex) && hu(en)) return { label: "RS→HU", reverse: true };
+  }
+  if (a.point.startsWith("Kalotina")) {
+    if (bg(ex) && tg(en)) return { label: "BG→RS", reverse: false };
+    if (tg(ex) && bg(en)) return { label: "RS→BG", reverse: true };
+  }
   if (a.point === "Serbia Virtual Point Gastrans") {
     if (gt(ex) && tg(en)) return { label: "Gastrans→Transportgas", reverse: false };
     if (tg(ex) && gt(en)) return { label: "Transportgas→Gastrans", reverse: true };
@@ -232,19 +254,21 @@ export function rbpDirection(a: RbpAllocation): { label: string; reverse: boolea
 /**
  * Closed Day-ahead (daily) auctions with a published allocation > 0, per gas day in
  * [from, to] inclusive of listed days, grouped by TSO, point and direction. The TSO is the
- * offering TSO. Auctions with no published allocation are left out (not zero).
+ * offering TSO (Gastrans, Transportgas Srbija, and FGSZ at KKD1 only). Auctions with no published allocation are left out (not zero).
  */
 export function dailyBookings(allocations: RbpAllocation[], days: string[]): DailyBooking[] {
   const want = new Set(days);
   const map = new Map<string, DailyBooking>();
   for (const a of allocations) {
     if (a.product !== "Day ahead" || a.allocatedMcm == null || a.allocatedMcm <= 0) continue;
-    const tso = tsoGroup(a.offeringTso);
+    const tso = tsoGroup(a.offeringTso, a.point);
     if (!tso) continue;
     const dir = rbpDirection(a);
     for (let d = a.from; d < a.to; d = addDays(d, 1)) {
       if (!want.has(d)) continue;
-      const direction = dir ? `${dir.label} (${dir.reverse ? "reverse" : "flow"})` : "direction n/a";
+      const direction = dir
+        ? `${dir.label} (${dir.reverse ? "reverse" : "flow"})`
+        : "direction n/a";
       const key = `${d}|${tso}|${a.point}|${direction}`;
       const cur = map.get(key) ?? {
         day: d,
@@ -262,5 +286,53 @@ export function dailyBookings(allocations: RbpAllocation[], days: string[]): Dai
   }
   return [...map.values()]
     .map((b) => ({ ...b, mcm: +b.mcm.toFixed(4) }))
-    .sort((a, b) => a.day.localeCompare(b.day) || a.tso.localeCompare(b.tso) || a.point.localeCompare(b.point));
+    .sort(
+      (a, b) =>
+        a.day.localeCompare(b.day) || a.tso.localeCompare(b.tso) || a.point.localeCompare(b.point),
+    );
+}
+
+// ------------------------------------------------------------------ day-ahead results readiness
+
+export interface DayAheadStatus {
+  /** Gas day the readiness is for (normally D+1). */
+  day: string;
+  /** Day-ahead auctions for `day` that are closed or cancelled (results final). */
+  done: number;
+  /** Day-ahead auctions for `day` still open, scheduled or otherwise not final. */
+  pending: number;
+  /** Closed or cancelled day-ahead auctions for the day before, as the expected count. */
+  expected: number;
+  /** True once every expected auction for `day` is final and none is pending. */
+  final: boolean;
+}
+
+const DONE = /closed|finished|allocated|cancel/i;
+
+/**
+ * Whether the RBP day-ahead results for `day` are all out, across the given points.
+ * RBP runs two rounds (closing ~17:00 and ~18:00 CET); the second round's auctions may only
+ * appear after the first closes. So "final" needs no pending auction AND at least as many
+ * finished auctions as the previous gas day had: the same auction set as yesterday.
+ */
+export function dayAheadStatus(rows: RbpApiRow[], day: string): DayAheadStatus {
+  const prev = addDays(day, -1);
+  const seen = new Set<string>();
+  let done = 0;
+  let pending = 0;
+  let expected = 0;
+  for (const r of rows) {
+    if (r.productType !== "Day ahead") continue;
+    const d = gasDay(r.capacityValidFromUTC);
+    if (d !== day && d !== prev) continue;
+    const key = `${r.auctionCode}|${r.offeringTSO}|${r.exitTSOName}|${r.entryTSOName}|${d}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const isDone = DONE.test(r.status ?? "");
+    if (d === prev) {
+      if (isDone) expected++;
+    } else if (isDone) done++;
+    else pending++;
+  }
+  return { day, done, pending, expected, final: done > 0 && pending === 0 && done >= expected };
 }

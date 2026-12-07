@@ -4,11 +4,13 @@
 import { createServerFn } from "@tanstack/react-start";
 import {
   aggregateByDay,
+  dayAheadStatus,
   parseRbpRow,
   RBP_PRODUCTS,
   RBP_SERBIAN_POINTS,
   type RbpAllocation,
   type RbpApiRow,
+  type DayAheadStatus,
   type RbpDay,
 } from "@/lib/rbp/bookings";
 
@@ -17,6 +19,9 @@ const PAGE = 500;
 const MAX_PAGES = 8;
 const TIMEOUT_MS = 15_000;
 const TTL_MS = 30 * 60 * 1000;
+// While the last day's day-ahead results are not final, re-read RBP every few minutes so
+// the newsletter's wait loop sees them as soon as they are published.
+const TTL_PENDING_MS = 2 * 60 * 1000;
 
 export interface RbpPointBookings {
   name: string;
@@ -34,11 +39,19 @@ export interface RbpBookingsResponse {
   points: RbpPointBookings[];
   /** False when RBP returned closed auctions but none carried an allocation field. */
   allocationPublished: boolean;
+  /** Day-ahead results status for the last gas day of the window (to − 1, normally D+1). */
+  dayAhead: DayAheadStatus;
   warnings: string[];
   fetchedAt: string;
 }
 
-const cache = new Map<string, { at: number; res: RbpBookingsResponse }>();
+const cache = new Map<string, { at: number; ttl: number; res: RbpBookingsResponse }>();
+
+function shiftDay(iso: string, n: number) {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
 
 async function post(body: unknown): Promise<{ success?: boolean; data?: RbpApiRow[] }> {
   const ctrl = new AbortController();
@@ -104,14 +117,16 @@ export const fetchRbpBookings = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<RbpBookingsResponse> => {
     const key = `${data.from}|${data.to}`;
     const hit = cache.get(key);
-    if (!data.force && hit && Date.now() - hit.at < TTL_MS) return hit.res;
+    if (!data.force && hit && Date.now() - hit.at < hit.ttl) return hit.res;
 
     const warnings: string[] = [];
     let closedSeen = 0;
     let fieldSeen = false;
+    const allRaw: RbpApiRow[] = [];
     const points = await Promise.all(
       RBP_SERBIAN_POINTS.map(async (p) => {
         const raw = await fetchPoint(p.name, data.from, data.to, warnings);
+        allRaw.push(...raw.filter((r) => r.networkPointName === p.name));
         for (const r of raw) {
           if (/closed|finished|allocated/i.test(r.status ?? "")) {
             closedSeen++;
@@ -140,12 +155,18 @@ export const fetchRbpBookings = createServerFn({ method: "POST" })
       }),
     );
 
+    const dayAhead = dayAheadStatus(allRaw, shiftDay(data.to, -1));
     const res: RbpBookingsResponse = {
       points,
       allocationPublished: closedSeen === 0 || fieldSeen,
+      dayAhead,
       warnings,
       fetchedAt: new Date().toISOString(),
     };
-    if (closedSeen > 0) cache.set(key, { at: Date.now(), res });
+    // Short TTL only while tomorrow's (or today's) results are still coming in.
+    const tomorrow = shiftDay(new Date().toISOString().slice(0, 10), 1);
+    const waiting = !dayAhead.final && dayAhead.day <= tomorrow;
+    if (closedSeen > 0)
+      cache.set(key, { at: Date.now(), ttl: waiting ? TTL_PENDING_MS : TTL_MS, res });
     return res;
   });
