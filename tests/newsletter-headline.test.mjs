@@ -21,11 +21,11 @@ const base = {
 
 test("section numbers are fixed by position", () => {
   assert.equal(sectionNumber("glance"), 1);
-  assert.equal(sectionNumber("prices"), 6);
-  assert.equal(sectionNumber("storage"), 12);
-  assert.equal(sectionNumber("gas-to-power"), NEWSLETTER_SECTIONS.length);
+  assert.equal(sectionNumber("prices"), 7);
+  assert.equal(sectionNumber("storage"), 11);
+  assert.equal(sectionNumber("capacity"), NEWSLETTER_SECTIONS.length);
   assert.equal(sectionNumber("nope"), null);
-  assert.equal(sectionLabel("prices"), "§6 Day-ahead hub prices");
+  assert.equal(sectionLabel("prices"), "§7 Day-ahead hub prices");
   assert.equal(sectionLabel("nope", "Other"), "Other");
 });
 

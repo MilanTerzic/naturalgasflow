@@ -51,6 +51,7 @@ const POLL_MS = 3 * 60_000;
 const FALLBACK_SECTIONS = [
   { id: "glance", title: "At a glance" },
   { id: "bookings", title: "Daily bookings tracker" },
+  { id: "balance", title: "Serbian demand, temperature and supply" },
   { id: "hu-storage", title: "Srbijagas storage balance" },
   { id: "map-flows", title: "Balkan physical flows map" },
   { id: "flows", title: "Serbian border points" },
@@ -58,10 +59,9 @@ const FALLBACK_SECTIONS = [
   { id: "arbitrage", title: "Regional arbitrage & transport economics" },
   { id: "arbitrage-analytics", title: "HU ↔ BG arbitrage analytics" },
   { id: "news-brief", title: "Market news & AI view" },
-  { id: "balance", title: "Serbian demand, temperature and supply" },
-  { id: "capacity", title: "Capacity and bookings" },
   { id: "storage", title: "Gas storage" },
   { id: "gas-to-power", title: "Gas-to-power" },
+  { id: "capacity", title: "Capacity and bookings" },
 ];
 const SENT_ARTIFACT = (day) => `gas-newsletter-sent-${day}`;
 

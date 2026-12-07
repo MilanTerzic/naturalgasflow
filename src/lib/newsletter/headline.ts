@@ -9,6 +9,7 @@
 export const NEWSLETTER_SECTIONS = [
   { id: "glance", title: "At a glance" },
   { id: "bookings", title: "Daily bookings tracker" },
+  { id: "balance", title: "Serbian demand, temperature and supply" },
   { id: "hu-storage", title: "Srbijagas storage balance" },
   { id: "map-flows", title: "Balkan physical flows map" },
   { id: "flows", title: "Serbian border points" },
@@ -16,10 +17,9 @@ export const NEWSLETTER_SECTIONS = [
   { id: "arbitrage", title: "Regional arbitrage & transport economics" },
   { id: "arbitrage-analytics", title: "HU ↔ BG arbitrage analytics" },
   { id: "news-brief", title: "Market news & AI view" },
-  { id: "balance", title: "Serbian demand, temperature and supply" },
-  { id: "capacity", title: "Capacity and bookings" },
   { id: "storage", title: "Gas storage" },
   { id: "gas-to-power", title: "Gas-to-power" },
+  { id: "capacity", title: "Capacity and bookings" },
 ] as const;
 
 export type NewsletterSectionId = (typeof NEWSLETTER_SECTIONS)[number]["id"];

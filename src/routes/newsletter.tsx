@@ -911,7 +911,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     demandD1: null,
     today,
     priceDays,
-    // Storage is in its own sections (§3, §12); no AGSI line in the summary.
+    // Storage is in its own sections (§4, §11); no AGSI line in the summary.
     storageRs: null,
   });
   const d1Line = d1Sentence(expectD1, DOMESTIC_PRODUCTION_MCM);
@@ -1220,6 +1220,20 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       </Section>
 
       <Section
+        shot="balance"
+        title="Serbian demand, temperature and supply"
+        subtitle="mcm/d · stacked areas = supply by source (ENTSOG allocation; HU entry split by saved MET nominations; gap to model demand: above 1 mcm/d = Banatski Dvor withdrawal (inferred, max 5 mcm/d), at or below 1 mcm/d or beyond 5 = system gas (linepack / balancing)) · lines = demand from Belgrade temperature (fitted HDD model), dashed = forecast"
+      >
+        {tempsQ.data?.error && <Unavailable>{tempsQ.data.error}</Unavailable>}
+        <div className="h-[260px]">
+          <BalanceChart balance={balance} today={today} nominations={nomByDay} />
+        </div>
+        <NominationGaps balance={balance} nominations={nomByDay} />
+        <SourceMixTable balance={balance} nominations={nomByDay} maxDay={flowDay} />
+        <ForecastTable balance={balance} today={today} />
+      </Section>
+
+      <Section
         shot="hu-storage"
         title="Srbijagas storage balance"
         subtitle={`Hungary: Srbijagas total stock vs start of series, daily and cumulative withdrawal (ENTSOG allocation at Kiskundorozsma, HU→RS) · Serbia: Banatski Dvor estimated from its ${BANATSKI_DVOR_CAPACITY_MCM} mcm working capacity, assumed full on ${BD_ASSUMED_FULL_ON}, minus inferred withdrawals (deficit > 1 mcm/d, max 5 mcm/d; no daily data published)`}
@@ -1491,17 +1505,26 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       </Section>
 
       <Section
-        shot="balance"
-        title="Serbian demand, temperature and supply"
-        subtitle="mcm/d · stacked areas = supply by source (ENTSOG allocation; HU entry split by saved MET nominations; gap to model demand: above 1 mcm/d = Banatski Dvor withdrawal (inferred, max 5 mcm/d), at or below 1 mcm/d or beyond 5 = system gas (linepack / balancing)) · lines = demand from Belgrade temperature (fitted HDD model), dashed = forecast"
+        shot="storage"
+        title="Gas storage (AGSI+)"
+        subtitle="Latest published gas day · Δ = percentage points vs one week earlier · net = injection − withdrawal, GWh/d"
       >
-        {tempsQ.data?.error && <Unavailable>{tempsQ.data.error}</Unavailable>}
-        <div className="h-[260px]">
-          <BalanceChart balance={balance} today={today} nominations={nomByDay} />
-        </div>
-        <NominationGaps balance={balance} nominations={nomByDay} />
-        <SourceMixTable balance={balance} nominations={nomByDay} maxDay={flowDay} />
-        <ForecastTable balance={balance} today={today} />
+        <StorageTable rows={storage} />
+      </Section>
+
+      <Section
+        shot="gas-to-power"
+        title="Gas-to-power"
+        subtitle={`Estimated gas burn of Serbian gas-fired plants, mcm/d, last ${G2P_DAYS} complete days, today (estimate) and tomorrow (forecast) · ENTSO-E actual generation (Fossil Gas) at ${Math.round(GAS_TO_POWER_EFFICIENCY * 100)}% efficiency · already inside modelled demand, shown alongside it, not added`}
+      >
+        {g2pQ.isError || g2pQ.data?.error ? (
+          <Unavailable>
+            ENTSO-E gas generation unavailable
+            {g2pQ.data?.error ? ` (${g2pQ.data.error})` : ""}.
+          </Unavailable>
+        ) : (
+          <GasToPowerBlock rows={g2pRows} ahead={g2pAhead} balance={balance} />
+        )}
       </Section>
 
       <Section
@@ -1524,29 +1547,6 @@ function Newsletter({ today, token }: { today: string; token: string }) {
           <div className="mt-2">
             <Unavailable>RBP bookings unavailable.</Unavailable>
           </div>
-        )}
-      </Section>
-
-      <Section
-        shot="storage"
-        title="Gas storage (AGSI+)"
-        subtitle="Latest published gas day · Δ = percentage points vs one week earlier · net = injection − withdrawal, GWh/d"
-      >
-        <StorageTable rows={storage} />
-      </Section>
-
-      <Section
-        shot="gas-to-power"
-        title="Gas-to-power"
-        subtitle={`Estimated gas burn of Serbian gas-fired plants, mcm/d, last ${G2P_DAYS} complete days, today (estimate) and tomorrow (forecast) · ENTSO-E actual generation (Fossil Gas) at ${Math.round(GAS_TO_POWER_EFFICIENCY * 100)}% efficiency · already inside modelled demand, shown alongside it, not added`}
-      >
-        {g2pQ.isError || g2pQ.data?.error ? (
-          <Unavailable>
-            ENTSO-E gas generation unavailable
-            {g2pQ.data?.error ? ` (${g2pQ.data.error})` : ""}.
-          </Unavailable>
-        ) : (
-          <GasToPowerBlock rows={g2pRows} ahead={g2pAhead} balance={balance} />
         )}
       </Section>
 
