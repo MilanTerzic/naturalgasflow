@@ -32,3 +32,15 @@ export function energyPerDayToMwh(
   if (!u) return null;
   return value * TO_MWH_PER_DAY[u];
 }
+
+/**
+ * Ceiling for one point-direction's daily flow, mcm/d. The largest regional points (Strandzha 2,
+ * TAP) run at ~60–70 mcm/d and Serbian points at ≤ 39 mcm/d technical; anything above this is a
+ * publication error (on 2026-12-03 Horgoš came through at 353,914 mcm/d against 23.3
+ * technical) and is dropped like an unknown unit rather than shown or summed.
+ */
+export const MAX_PLAUSIBLE_POINT_MCM = 150;
+
+export function isPlausiblePointMcm(mcm: number | null | undefined): mcm is number {
+  return mcm != null && Number.isFinite(mcm) && Math.abs(mcm) <= MAX_PLAUSIBLE_POINT_MCM;
+}

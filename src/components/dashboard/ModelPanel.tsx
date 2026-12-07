@@ -56,8 +56,9 @@ export function ModelPanel({
           </span>
         </div>
         <p className="font-mono text-xs">
-          y = {DEMAND_HDD_MODEL.baseMcm} + {DEMAND_HDD_MODEL.perHddMcm} · max(
-          {DEMAND_HDD_MODEL.baseTempC} − x, 0)
+          y = {DEMAND_HDD_MODEL.baseMcm} + {DEMAND_HDD_MODEL.perHddMcm} · HDD (HDD = max(
+          {DEMAND_HDD_MODEL.baseTempC} − x, 0)), above {DEMAND_HDD_MODEL.coldKneeHdd} HDD only{" "}
+          {DEMAND_HDD_MODEL.coldPerHddMcm} per degree
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
           y = Serbian daily demand (mcm/day, excluding Bosnia) · x = Belgrade 2-day average
@@ -229,7 +230,7 @@ export function ModelPanel({
                 <TableCell>Bosnia export</TableCell>
                 <TableCell className="text-right tabular-nums font-mono">
                   {BIH_HDD_MODEL.baseMcm} + {BIH_HDD_MODEL.perHddMcm} × HDD{BIH_HDD_MODEL.baseTempC}{" "}
-                  (or {(bihShare * 100).toFixed(1)}% × BG net)
+                  (or {(bihShare * 100).toFixed(1)}% × max(Kireevo − KKD-2, 0))
                 </TableCell>
                 <TableCell className="text-xs text-muted-foreground">
                   Replaced by actual data when available.

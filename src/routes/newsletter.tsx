@@ -55,6 +55,7 @@ import {
   PALETTE,
   DEFAULT_DEMAND_MODEL,
   DEMAND_MODEL_DEFAULT_SHIFT,
+  DEMAND_V2,
   MAX_STORAGE_WITHDRAWAL,
   type DemandModel,
 } from "@/lib/gas/config";
@@ -683,12 +684,6 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [dates, today, allocQ.data, tempsQ.data, powerInputs],
   );
-  // Comparison only: demand with the ENTSO-E gas-to-power burn in place of the fixed average.
-  const balanceWithPower = useMemo(
-    () => (DEFAULT_DEMAND_MODEL === "hdd_power" ? balance : balanceFor("hdd_power")),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [balance, powerInputs],
-  );
 
   const flowPick = useMemo(() => pickFlowDay(flows, today), [flows, today]);
   const flowDay = flowPick.date;
@@ -874,10 +869,11 @@ function Newsletter({ today, token }: { today: string; token: string }) {
   const d0 = balance.find((b) => b.date === today) ?? null;
   const d0Temp = d0 ? (d0.avg_temperature_c ?? d0.temperature_c) : null;
   // D+1: firm capacity allocated on RBP at KKD1 (Kiskundorozsma HU→RS) for the delivery day.
-  // RBP day-ahead auction results for D+1 are out (~17:30 CET) once any point carries D+1.
-  const rbpD1Published = (rbpQ.data?.points ?? []).some((p) =>
-    p.days.some((d) => d.date === deliveryDay && Object.keys(d.byProduct).length > 0),
-  );
+  // RBP day-ahead results for D+1 are final once every D+1 day-ahead auction (both rounds,
+  // ~17:00 and ~18:00 CET) is closed or cancelled. Long-term products always cover D+1, so
+  // their presence says nothing about the daily auctions; the send waits for this flag.
+  const rbpD1Published =
+    rbpQ.data?.dayAhead?.day === deliveryDay ? rbpQ.data.dayAhead.final : false;
   const kkdBookedD1 = (() => {
     const days = (rbpQ.data?.points ?? [])
       .filter((p) => p.corridor === "hu_rs_1")
@@ -917,10 +913,16 @@ function Newsletter({ today, token }: { today: string; token: string }) {
         ? {
             demand: d1.demand_mcm,
             temperature: d1Temp,
+            // Pure swap: the model's embedded 0.45 mcm/d average burn replaced by the forecast
+            // burn. hdd_power also adds a clean-day bias, which would mix a second effect in.
             withPower:
-              DEFAULT_DEMAND_MODEL === "hdd_power"
+              DEFAULT_DEMAND_MODEL === "hdd_power" ||
+              !ok(d1.demand_mcm) ||
+              !ok(powerInputs.powerBurnAhead[deliveryDay])
                 ? null
-                : (balanceWithPower.find((b) => b.date === deliveryDay)?.demand_mcm ?? null),
+                : d1.demand_mcm! -
+                  DEMAND_V2.embeddedPowerBurnMcm +
+                  (powerInputs.powerBurnAhead[deliveryDay] as number),
             powerBurn: powerInputs.powerBurnAhead[deliveryDay] ?? null,
           }
         : null,
@@ -2030,6 +2032,8 @@ function CapacityTable({
 
 /** Order rows by point, flow before reverse, so the same line is always in the same place. */
 const BOOKING_POINT_ORDER = ["Kireevo", "Kiskundorozsma 2", "Kalotina", "Kiskundorozsma 1"];
+// KKD1 can carry an FGSZ (HU exit) and a Transportgas (RS entry) row; FGSZ first.
+const BOOKING_TSO_ORDER = ["Gastrans", "FGSZ", "Transportgas Srbija"];
 
 function DailyBookingsTable({
   bookings,
@@ -2064,7 +2068,10 @@ function DailyBookingsTable({
   };
   const rows = [...lines.values()].sort(
     (a, b) =>
-      rank(a) - rank(b) || Number(a.reverse) - Number(b.reverse) || a.key.localeCompare(b.key),
+      rank(a) - rank(b) ||
+      Number(a.reverse) - Number(b.reverse) ||
+      BOOKING_TSO_ORDER.indexOf(a.tso) - BOOKING_TSO_ORDER.indexOf(b.tso) ||
+      a.key.localeCompare(b.key),
   );
   const cell = new Map(bookings.map((b) => [`${b.tso}|${b.point}|${b.direction}|${b.day}`, b.mcm]));
   const value = (l: Line, d: string) => cell.get(`${l.key}|${d}`) ?? null;
@@ -2075,7 +2082,7 @@ function DailyBookingsTable({
   return (
     <div className="mt-4">
       <div className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-        Daily bookings tracker (RBP day-ahead) · Gastrans and Transportgas Srbija · mcm/d
+        Daily bookings tracker (RBP day-ahead) · Gastrans, Transportgas Srbija, FGSZ (KKD1) · mcm/d
       </div>
       {rows.length === 0 ? (
         <p className="mt-1 text-[12px] text-muted-foreground">
@@ -2143,8 +2150,9 @@ function DailyBookingsTable({
       <p className="mt-1 text-[11px] text-muted-foreground">
         Blue = flow direction, purple ↩ = reverse. Column fill height is the booked volume on one
         common scale; · = no daily booking. Closed day-ahead auctions with a published allocation;
-        within-day auctions and long-term contracts outside RBP are not included. The D+1 column
-        fills once its results are out (~17:30 CET).
+        within-day auctions and long-term contracts outside RBP are not included. FGSZ is shown at
+        KKD1 only (HU exit side); at Kiskundorozsma 2 its auctions are bundled with Gastrans. The
+        newsletter is sent once all D+1 day-ahead results are final.
       </p>
     </div>
   );

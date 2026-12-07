@@ -15,7 +15,11 @@ const close = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} vs ${
 // Three years of synthetic daily temperatures with a seasonal cycle.
 const dates = [];
 const temps = [];
-for (let d = new Date(Date.UTC(2020, 0, 1)); d < Date.UTC(2023, 0, 1); d.setUTCDate(d.getUTCDate() + 1)) {
+for (
+  let d = new Date(Date.UTC(2020, 0, 1));
+  d < Date.UTC(2023, 0, 1);
+  d.setUTCDate(d.getUTCDate() + 1)
+) {
   const iso = d.toISOString().slice(0, 10);
   const doy = Math.floor((d - Date.UTC(d.getUTCFullYear(), 0, 1)) / 864e5);
   dates.push(iso);
@@ -72,10 +76,22 @@ test("walk-forward predicts each month from earlier months only", () => {
 test("fitted model and previous curve", () => {
   const m = DEMAND_HDD_MODEL;
   close(hddDemand(m.baseTempC + 5), m.baseMcm);
-  close(hddDemand(0), m.baseMcm + m.perHddMcm * m.baseTempC);
-  close(forecastDemand(0), m.baseMcm + m.perHddMcm * m.baseTempC);
+  close(hddDemand(5), m.baseMcm + m.perHddMcm * (m.baseTempC - 5));
+  close(forecastDemand(5), m.baseMcm + m.perHddMcm * (m.baseTempC - 5));
   // Previous cubic at 0 °C is its constant; shift and distortion still apply.
   close(forecastDemand(0, { model: "cubic", curveShift: 1 }), 12.987);
   close(forecastDemand(10, { model: "cubic", usePolynomial: false }), -3.54 + 11.396);
   assert.equal(forecastDemand(null, { model: "cubic" }), null);
+});
+
+test("HDD curve bends below +3 °C and reaches the ~17 mcm/d record near −10 °C", async () => {
+  const { hddDemand } = await import("../src/lib/gas/demand.ts");
+  const { DEMAND_HDD_MODEL: m } = await import("../src/lib/gas/config.ts");
+  // Unchanged above the knee (+3 °C).
+  close(hddDemand(5), m.baseMcm + m.perHddMcm * 13);
+  close(hddDemand(3), m.baseMcm + m.perHddMcm * 15);
+  // Gentler below it.
+  close(hddDemand(-4), m.baseMcm + m.perHddMcm * 15 + m.coldPerHddMcm * 7);
+  assert.ok(hddDemand(-4) < 16);
+  assert.ok(Math.abs(hddDemand(-10) - 17) < 0.1);
 });

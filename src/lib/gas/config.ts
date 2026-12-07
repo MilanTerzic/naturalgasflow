@@ -16,7 +16,8 @@ export const LINEAR_COEFFS = [-0.354, 11.396] as const;
 /**
  * Heating-degree-day demand model (default), fitted on Eurostat monthly Serbian inland
  * consumption (nrg_cb_gasm IC_CAL_MG, converted to 10.55 GWh/mcm) and Open-Meteo Belgrade
- * temperature. demand = baseMcm + perHddMcm × max(baseTempC − 2-day mean temp, 0).
+ * temperature. demand = baseMcm + perHddMcm × HDD up to coldKneeHdd, then coldPerHddMcm per
+ * further degree, with HDD = max(baseTempC − 2-day mean temp, 0).
  * Refit with `bun run demand:calibrate` when Eurostat publishes new months.
  */
 export const DEMAND_HDD_MODEL = {
@@ -26,6 +27,15 @@ export const DEMAND_HDD_MODEL = {
   baseMcm: 4.2052,
   perHddMcm: 0.6265,
   calibratedOn: "2019-01 to 2026-09",
+  /**
+   * Cold-day bend. The monthly fit is linear, but only households and district heating keep
+   * adding demand in a freeze (industry is ~60% of AERS 2024 consumption). Beyond
+   * coldKneeHdd heating degrees (+3 °C) each further degree adds coldPerHddMcm, so the curve
+   * reaches Serbia's record day (~17 mcm/d, Srbijagas, Dec 2025) at about −10 °C instead of
+   * at −1 °C. Months average well above the knee, so the monthly fit is unaffected.
+   */
+  coldKneeHdd: 15,
+  coldPerHddMcm: 0.26,
   /** Walk-forward error 2021-01 to 2026-09 (each month predicted from earlier months only). */
   backtest: {
     mape: 9.5,
@@ -111,7 +121,8 @@ export const BD_ASSUMED_FULL_ON = "2026-11-01";
 export const CURVE_SHIFT_DEFAULT = 0.0;
 export const CURVE_DISTORTION_DEFAULT = 1.0;
 export const DEMAND_FLOOR_MCM = 4.0;
-export const MAX_SERBIAN_DAILY_MCM = 19.0;
+/** Above Serbia's record day (~17 mcm/d, Srbijagas). */
+export const MAX_SERBIAN_DAILY_MCM = 18.0;
 
 export const BELGRADE_LAT = 44.7866;
 export const BELGRADE_LON = 20.4489;

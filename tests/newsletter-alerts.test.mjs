@@ -103,7 +103,7 @@ test("daily bookings: flow and reverse by TSO, Day-ahead only, in alerts", () =>
   assert.equal(list.find((b) => b.point === "Kiskundorozsma 2").reverse, true);
   const out = buildAlerts({ ...base, dailyBookings: list });
   assert.ok(out.some((a) => /Daily booking on RBP, Gastrans, gas day 2026-12-02: .*Kireevo BG→RS \(flow\) 3\.50 .*Kiskundorozsma 2 HU→RS \(reverse\) 0\.80/.test(a.text)));
-  assert.ok(out.some((a) => /Daily booking on RBP, Transportgas Srbija, gas day 2026-12-02: Kalotina direction n\/a 0\.40/.test(a.text)));
+  assert.ok(out.some((a) => /Daily booking on RBP, Transportgas Srbija, gas day 2026-12-02: Kalotina BG→RS \(flow\) 0\.40/.test(a.text)));
   assert.deepEqual(buildAlerts({ ...base, dailyBookings: [] }), []);
   assert.equal(rbpDirection(alloc({ exitTso: "Gastrans d.o.o. Novi Sad", entryTso: "Bulgartransgaz EAD" })).reverse, true);
 });

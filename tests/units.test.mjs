@@ -24,3 +24,12 @@ test("drops missing or non-finite values", () => {
   assert.equal(energyPerDayToMwh(null, "kWh/d"), null);
   assert.equal(energyPerDayToMwh(Number.NaN, "kWh/d"), null);
 });
+
+test("implausible point flows are rejected", async () => {
+  const { isPlausiblePointMcm } = await import("../src/lib/gas/units.ts");
+  assert.equal(isPlausiblePointMcm(22.6), true);
+  assert.equal(isPlausiblePointMcm(-30), true);
+  assert.equal(isPlausiblePointMcm(353913.56), false);
+  assert.equal(isPlausiblePointMcm(Number.NaN), false);
+  assert.equal(isPlausiblePointMcm(null), false);
+});
