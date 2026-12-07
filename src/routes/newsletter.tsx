@@ -53,6 +53,7 @@ import {
   PALETTE,
   DEFAULT_DEMAND_MODEL,
   DEMAND_MODEL_DEFAULT_SHIFT,
+  DEMAND_V2,
   MAX_STORAGE_WITHDRAWAL,
   type DemandModel,
 } from "@/lib/gas/config";
@@ -680,12 +681,6 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [dates, today, allocQ.data, tempsQ.data, powerInputs],
   );
-  // Comparison only: demand with the ENTSO-E gas-to-power burn in place of the fixed average.
-  const balanceWithPower = useMemo(
-    () => (DEFAULT_DEMAND_MODEL === "hdd_power" ? balance : balanceFor("hdd_power")),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [balance, powerInputs],
-  );
 
   const flowPick = useMemo(() => pickFlowDay(flows, today), [flows, today]);
   const flowDay = flowPick.date;
@@ -914,10 +909,16 @@ function Newsletter({ today, token }: { today: string; token: string }) {
         ? {
             demand: d1.demand_mcm,
             temperature: d1Temp,
+            // Pure swap: the model's embedded 0.45 mcm/d average burn replaced by the forecast
+            // burn. hdd_power also adds a clean-day bias, which would mix a second effect in.
             withPower:
-              DEFAULT_DEMAND_MODEL === "hdd_power"
+              DEFAULT_DEMAND_MODEL === "hdd_power" ||
+              !ok(d1.demand_mcm) ||
+              !ok(powerInputs.powerBurnAhead[deliveryDay])
                 ? null
-                : (balanceWithPower.find((b) => b.date === deliveryDay)?.demand_mcm ?? null),
+                : d1.demand_mcm! -
+                  DEMAND_V2.embeddedPowerBurnMcm +
+                  (powerInputs.powerBurnAhead[deliveryDay] as number),
             powerBurn: powerInputs.powerBurnAhead[deliveryDay] ?? null,
           }
         : null,
