@@ -3,8 +3,8 @@
 // 1. Checks Belgrade time and whether today's issue already went out (a GitHub
 //    artifact named gas-newsletter-sent-YYYY-MM-DD is the record; no database needed).
 // 2. Opens /newsletter in Chromium and waits until every RBP day-ahead auction for D+1
-//    (both rounds, closing ~17:00 and ~18:00 CET) is final, reloading every 3 minutes, so
-//    the issue shows the actual booking picture. If RBP still has not published by 19:45,
+//    (both rounds, closing ~17:00 and ~18:00 CET) is final, reloading every 3 minutes, and
+//    sends no earlier than 18:30, so the issue shows the actual booking picture. If RBP still has not published by 19:45,
 //    the issue goes out with a "not published at send time" note.
 // 3. Screenshots each [data-shot] section and emails summary text + inline images,
 //    one message per recipient (SMTP when configured, otherwise Resend).
@@ -39,9 +39,10 @@ const RECIPIENTS = (TEST_TO || env("NEWSLETTER_TO"))
   .map((s) => s.trim())
   .filter(Boolean);
 
-// The issue goes out as soon as all RBP D+1 day-ahead results (incl. the ~18:00 CET reverse
-// round) are final, normally ~18:05-18:20 Belgrade. The job starts ~18:02.
+// The issue goes out at ~18:30 Belgrade, after all RBP D+1 day-ahead results (incl. the
+// ~18:00 CET reverse round) are final. The job starts ~18:02 so the page caches are warm.
 const WINDOW_FROM = 18 * 60; // earliest start
+const SEND_NOT_BEFORE = 18 * 60 + 30; // never earlier than 18:30, even when RBP is out sooner
 const WAIT_UNTIL = 19 * 60 + 45; // stop waiting for RBP at 19:45 and send with a note
 const SEND_DEADLINE = 20 * 60; // nothing is sent at or after 20:00
 const POLL_MS = 3 * 60_000;
@@ -169,6 +170,17 @@ async function main() {
       console.log(`Waiting for: ${info.waitFor.join(", ")}`);
       await sleep(POLL_MS);
       info = await render(page, pageUrl);
+    }
+    // Hold until 18:30, then reload once so the issue carries the latest RBP picture.
+    if (!FORCE && !TEST_TO && belgradeNow().minutes < SEND_NOT_BEFORE) {
+      while (belgradeNow().minutes < SEND_NOT_BEFORE) await sleep(15_000);
+      console.log("18:30 reached; reloading for the latest RBP results.");
+      info = await render(page, pageUrl);
+      while (info.waitFor?.length && belgradeNow().minutes < WAIT_UNTIL) {
+        console.log(`Waiting for: ${info.waitFor.join(", ")}`);
+        await sleep(POLL_MS);
+        info = await render(page, pageUrl);
+      }
     }
     console.log(
       info.waitFor?.length

@@ -1,7 +1,7 @@
 name: Daily gas newsletter
 
 # Starts ~18:02 Belgrade time; the script waits until all RBP day-ahead results for D+1 are
-# final (both rounds, incl. reverse capacity) and then sends, normally ~18:05-18:20. If RBP has
+# final (both rounds, incl. reverse capacity) and sends at ~18:30, never earlier. If RBP has
 # not published by 19:45 it sends with a note; never at or after 20:00. Both entries run; the
 # script skips outside the window and once today's issue is recorded as sent (CET and CEST).
 # The record is an artifact named gas-newsletter-sent-YYYY-MM-DD.
