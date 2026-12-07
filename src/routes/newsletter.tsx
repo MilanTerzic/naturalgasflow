@@ -1215,20 +1215,9 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       </section>
 
       <Section
-        shot="hu-storage"
-        title="Srbijagas storage balance"
-        subtitle={`Hungary: Srbijagas total stock vs start of series, daily and cumulative withdrawal (ENTSOG allocation at Kiskundorozsma, HU→RS) · Serbia: Banatski Dvor estimated from its ${BANATSKI_DVOR_CAPACITY_MCM} mcm working capacity, assumed full on ${BD_ASSUMED_FULL_ON}, minus inferred withdrawals (deficit > 1 mcm/d, max 5 mcm/d; no daily data published)`}
-      >
-        {huStorage.error && <Unavailable>{huStorage.error}</Unavailable>}
-        {huStorage.rows.length > 0 && (
-          <HuStoragePanel rows={huStorage.rows} height={240} bd={bdEst} />
-        )}
-      </Section>
-
-      <Section
         shot="bookings"
         title="Daily bookings tracker"
-        subtitle="RBP day-ahead · Gastrans and Transportgas Srbija · mcm/d"
+        subtitle="RBP day-ahead · Gastrans, Transportgas Srbija, FGSZ (KKD1) · mcm/d"
       >
         <DailyBookingsTable
           bookings={dailyBk}
@@ -1241,6 +1230,17 @@ function Newsletter({ today, token }: { today: string; token: string }) {
           <p className="mt-2 text-[11px] text-muted-foreground">
             RBP published no allocation figures for the closed auctions in this window.
           </p>
+        )}
+      </Section>
+
+      <Section
+        shot="hu-storage"
+        title="Srbijagas storage balance"
+        subtitle={`Hungary: Srbijagas total stock vs start of series, daily and cumulative withdrawal (ENTSOG allocation at Kiskundorozsma, HU→RS) · Serbia: Banatski Dvor estimated from its ${BANATSKI_DVOR_CAPACITY_MCM} mcm working capacity, assumed full on ${BD_ASSUMED_FULL_ON}, minus inferred withdrawals (deficit > 1 mcm/d, max 5 mcm/d; no daily data published)`}
+      >
+        {huStorage.error && <Unavailable>{huStorage.error}</Unavailable>}
+        {huStorage.rows.length > 0 && (
+          <HuStoragePanel rows={huStorage.rows} height={240} bd={bdEst} />
         )}
       </Section>
 

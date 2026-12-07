@@ -50,8 +50,8 @@ const POLL_MS = 3 * 60_000;
 // from the page (src/lib/newsletter/headline.ts) so "§4" means the same block every day.
 const FALLBACK_SECTIONS = [
   { id: "glance", title: "At a glance" },
-  { id: "hu-storage", title: "Srbijagas storage balance" },
   { id: "bookings", title: "Daily bookings tracker" },
+  { id: "hu-storage", title: "Srbijagas storage balance" },
   { id: "map-flows", title: "Balkan physical flows map" },
   { id: "flows", title: "Serbian border points" },
   { id: "prices", title: "Day-ahead hub prices" },
