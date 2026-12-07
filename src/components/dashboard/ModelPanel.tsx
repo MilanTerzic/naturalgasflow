@@ -1,4 +1,5 @@
 import {
+  BIH_HDD_MODEL,
   BIH_SHARE,
   CONVERSION_MCM_TO_GWH,
   DEMAND_HDD_MODEL,
@@ -210,7 +211,10 @@ export function ModelPanel({
                   {(bihShare * 100).toFixed(1)} %
                 </TableCell>
                 <TableCell className="text-xs text-muted-foreground">
-                  Default {(BIH_SHARE * 100).toFixed(1)}% — applied to Import BG net only.
+                  Used only when "Bosnia from temperature" is off (default{" "}
+                  {(BIH_SHARE * 100).toFixed(1)}% of Import BG net). Default:{" "}
+                  {BIH_HDD_MODEL.baseMcm} + {BIH_HDD_MODEL.perHddMcm} × max(
+                  {BIH_HDD_MODEL.baseTempC} − T Belgrade, 0) mcm/d, fitted on BHAS monthly imports.
                 </TableCell>
               </TableRow>
               <TableRow>
@@ -225,7 +229,8 @@ export function ModelPanel({
               <TableRow>
                 <TableCell>Bosnia export</TableCell>
                 <TableCell className="text-right tabular-nums font-mono">
-                  {(bihShare * 100).toFixed(1)}% × max(Kireevo − KKD-2, 0)
+                  {BIH_HDD_MODEL.baseMcm} + {BIH_HDD_MODEL.perHddMcm} × HDD{BIH_HDD_MODEL.baseTempC}{" "}
+                  (or {(bihShare * 100).toFixed(1)}% × max(Kireevo − KKD-2, 0))
                 </TableCell>
                 <TableCell className="text-xs text-muted-foreground">
                   Replaced by actual data when available.

@@ -15,6 +15,7 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
+  BIH_FROM_TEMPERATURE,
   DEMAND_HDD_MODEL,
   DEFAULT_DEMAND_MODEL,
   DEMAND_MODEL_DEFAULT_SHIFT,
@@ -30,6 +31,7 @@ const ASSUMPTION_DEFAULTS = {
   curveDistortion: 1,
   domesticProduction: 0.5,
   bihShare: 0.07,
+  bihFromTemperature: BIH_FROM_TEMPERATURE,
 } as const;
 
 export function Sidebar() {
@@ -79,6 +81,7 @@ function DashboardControls({ compact = false }: { compact?: boolean }) {
     s.setCurveDistortion(ASSUMPTION_DEFAULTS.curveDistortion);
     s.setDomesticProduction(ASSUMPTION_DEFAULTS.domesticProduction);
     s.setBihShare(ASSUMPTION_DEFAULTS.bihShare);
+    s.setBihFromTemperature(ASSUMPTION_DEFAULTS.bihFromTemperature);
   };
 
   return (
@@ -165,15 +168,25 @@ function DashboardControls({ compact = false }: { compact?: boolean }) {
           format={(value) => value.toFixed(2)}
           onChange={s.setDomesticProduction}
         />
-        <RangeSlider
-          label="Bosnia share"
-          value={s.bihShare * 100}
-          min={0}
-          max={20}
-          step={0.5}
-          format={(value) => `${value.toFixed(1)}%`}
-          onChange={(value) => s.setBihShare(value / 100)}
-        />
+        <div className="flex min-h-10 items-center justify-between gap-3">
+          <Label className="text-xs">Bosnia from temperature (off = share of BG import)</Label>
+          <Switch
+            aria-label="Toggle Bosnia temperature model"
+            checked={s.bihFromTemperature}
+            onCheckedChange={s.setBihFromTemperature}
+          />
+        </div>
+        {!s.bihFromTemperature && (
+          <RangeSlider
+            label="Bosnia share"
+            value={s.bihShare * 100}
+            min={0}
+            max={20}
+            step={0.5}
+            format={(value) => `${value.toFixed(1)}%`}
+            onChange={(value) => s.setBihShare(value / 100)}
+          />
+        )}
       </AdvancedSection>
 
       <Button

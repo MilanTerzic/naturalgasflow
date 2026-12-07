@@ -9,6 +9,7 @@ import {
 } from "./demand-adjust";
 import {
   BD_WITHDRAWAL_THRESHOLD_MCM,
+  BIH_HDD_MODEL,
   BIH_SHARE,
   CURVE_DISTORTION_DEFAULT,
   CURVE_SHIFT_DEFAULT,
@@ -109,6 +110,8 @@ export interface BuildBalanceArgs {
   curveShift?: number;
   curveDistortion?: number;
   bihShare?: number;
+  /** Bosnia from Belgrade temperature (default) instead of a share of Bulgarian imports. */
+  bihFromTemperature?: boolean;
   domesticProduction?: number;
   maxStorageInjection?: number;
   maxStorageWithdrawal?: number;
@@ -161,6 +164,12 @@ function sourcePriority(sources: FlowSourceType[]): FlowSourceType {
   return "actual";
 }
 
+/** Bosnia consumption from Belgrade daily mean temperature, mcm/d (BIH_HDD_MODEL). */
+export function bihFromTemp(tempC: number): number {
+  const m = BIH_HDD_MODEL;
+  return m.baseMcm + m.perHddMcm * Math.max(m.baseTempC - tempC, 0);
+}
+
 export function buildBalance(args: BuildBalanceArgs): BalanceRow[] {
   const {
     dates,
@@ -172,6 +181,7 @@ export function buildBalance(args: BuildBalanceArgs): BalanceRow[] {
     curveShift = 0,
     curveDistortion = 1,
     bihShare = BIH_SHARE,
+    bihFromTemperature = true,
     domesticProduction = DOMESTIC_PRODUCTION_MCM,
     maxStorageInjection = MAX_STORAGE_INJECTION,
     maxStorageWithdrawal = MAX_STORAGE_WITHDRAWAL,
@@ -321,7 +331,10 @@ export function buildBalance(args: BuildBalanceArgs): BalanceRow[] {
     const kal = resolved.kalotina.value;
 
     const imports_from_bulgaria_mcm = clipLow(kire - kkd2, 0);
-    const bosnia_consumption_mcm = clipLow(imports_from_bulgaria_mcm * bihShare, 0);
+    const bosnia_consumption_mcm =
+      bihFromTemperature && temp != null
+        ? bihFromTemp(temp)
+        : clipLow(imports_from_bulgaria_mcm * bihShare, 0);
     const imports_from_bulgaria_available_mcm = clipLow(
       imports_from_bulgaria_mcm - bosnia_consumption_mcm,
       0,

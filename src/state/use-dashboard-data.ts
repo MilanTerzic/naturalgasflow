@@ -221,6 +221,7 @@ export function useDashboardData(range: DashboardRange = {}): DashboardData {
       curveShift: s.curveShift,
       curveDistortion: s.curveDistortion,
       bihShare: s.bihShare,
+      bihFromTemperature: s.bihFromTemperature,
       domesticProduction: s.domesticProduction,
       ...powerInputs,
     };
@@ -235,6 +236,7 @@ export function useDashboardData(range: DashboardRange = {}): DashboardData {
     s.curveShift,
     s.curveDistortion,
     s.bihShare,
+    s.bihFromTemperature,
     s.domesticProduction,
     powerInputs,
   ]);

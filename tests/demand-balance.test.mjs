@@ -6,16 +6,19 @@ const complete = ["kiskundorozsma_hu", "kireevo", "kiskundorozsma_2", "kalotina"
 
 test("published zero physical flows remain actual zero observations", () => {
   const rows = buildBalance({
+    bihFromTemperature: false, // these tests fix Bosnia as a share
     dates: ["2026-09-23"],
     todayIso: "2026-09-23",
-    flows: [{
-      date: "2026-09-23",
-      kiskundorozsma_hu: 0,
-      kireevo: 0,
-      kiskundorozsma_2: 0,
-      kalotina: 0,
-      published_points: complete,
-    }],
+    flows: [
+      {
+        date: "2026-09-23",
+        kiskundorozsma_hu: 0,
+        kireevo: 0,
+        kiskundorozsma_2: 0,
+        kalotina: 0,
+        published_points: complete,
+      },
+    ],
     temps: [{ date: "2026-09-23", temperature_c: 15 }],
     domesticProduction: 0.5,
   });
@@ -25,21 +28,23 @@ test("published zero physical flows remain actual zero observations", () => {
   assert.equal(rows[0].serbian_available_supply_mcm, 0.5);
 });
 
-
 test("published ENTSOG allocations are treated as actual balance observations", () => {
   const pointSource = Object.fromEntries(complete.map((key) => [key, "allocation"]));
   const rows = buildBalance({
+    bihFromTemperature: false, // these tests fix Bosnia as a share
     dates: ["2026-10-04"],
     todayIso: "2026-10-04",
-    flows: [{
-      date: "2026-10-04",
-      kiskundorozsma_hu: 0,
-      kireevo: 12,
-      kiskundorozsma_2: 7,
-      kalotina: 1,
-      published_points: complete,
-      point_source: pointSource,
-    }],
+    flows: [
+      {
+        date: "2026-10-04",
+        kiskundorozsma_hu: 0,
+        kireevo: 12,
+        kiskundorozsma_2: 7,
+        kalotina: 1,
+        published_points: complete,
+        point_source: pointSource,
+      },
+    ],
     temps: [{ date: "2026-10-04", temperature_c: 15 }],
     domesticProduction: 0.5,
     bihShare: 0,
@@ -54,6 +59,7 @@ test("published ENTSOG allocations are treated as actual balance observations", 
 
 test("missing point uses an explicitly marked historical fallback", () => {
   const rows = buildBalance({
+    bihFromTemperature: false, // these tests fix Bosnia as a share
     dates: ["2026-09-22", "2026-09-23"],
     todayIso: "2026-09-23",
     flows: [
@@ -89,16 +95,19 @@ test("missing point uses an explicitly marked historical fallback", () => {
 
 test("future demand does not create a fake future supply or balance forecast", () => {
   const rows = buildBalance({
+    bihFromTemperature: false, // these tests fix Bosnia as a share
     dates: ["2026-09-23", "2026-09-24"],
     todayIso: "2026-09-23",
-    flows: [{
-      date: "2026-09-23",
-      kiskundorozsma_hu: 1,
-      kireevo: 10,
-      kiskundorozsma_2: 7,
-      kalotina: 1,
-      published_points: complete,
-    }],
+    flows: [
+      {
+        date: "2026-09-23",
+        kiskundorozsma_hu: 1,
+        kireevo: 10,
+        kiskundorozsma_2: 7,
+        kalotina: 1,
+        published_points: complete,
+      },
+    ],
     temps: [
       { date: "2026-09-23", temperature_c: 15 },
       { date: "2026-09-24", temperature_c: 14 },
@@ -115,16 +124,19 @@ test("future demand does not create a fake future supply or balance forecast", (
 
 test("raw system deficit is separated from feasible storage action and residual gap", () => {
   const rows = buildBalance({
+    bihFromTemperature: false, // these tests fix Bosnia as a share
     dates: ["2026-09-23"],
     todayIso: "2026-09-23",
-    flows: [{
-      date: "2026-09-23",
-      kiskundorozsma_hu: 0,
-      kireevo: 0,
-      kiskundorozsma_2: 0,
-      kalotina: 0,
-      published_points: complete,
-    }],
+    flows: [
+      {
+        date: "2026-09-23",
+        kiskundorozsma_hu: 0,
+        kireevo: 0,
+        kiskundorozsma_2: 0,
+        kalotina: 0,
+        published_points: complete,
+      },
+    ],
     temps: [{ date: "2026-09-23", temperature_c: 0 }],
     domesticProduction: 0.5,
     maxStorageWithdrawal: 5,
@@ -133,16 +145,13 @@ test("raw system deficit is separated from feasible storage action and residual 
   const row = rows[0];
   assert.ok(row.storage_imbalance_raw_mcm < -5);
   assert.equal(row.storage_imbalance_mcm, -5);
-  assert.equal(
-    row.residual_gap_mcm,
-    row.storage_imbalance_raw_mcm - row.storage_imbalance_mcm,
-  );
+  assert.equal(row.residual_gap_mcm, row.storage_imbalance_raw_mcm - row.storage_imbalance_mcm);
   assert.ok(row.residual_gap_mcm < 0);
 });
 
-
 test("current-day renomination fills a missing physical point before carry-forward", () => {
   const rows = buildBalance({
+    bihFromTemperature: false, // these tests fix Bosnia as a share
     dates: ["2026-09-23", "2026-09-24"],
     todayIso: "2026-09-24",
     flows: [
@@ -180,6 +189,7 @@ test("current-day renomination fills a missing physical point before carry-forwa
 
 test("future nomination-style data is not treated as future physical supply", () => {
   const rows = buildBalance({
+    bihFromTemperature: false, // these tests fix Bosnia as a share
     dates: ["2026-09-24", "2026-09-25"],
     todayIso: "2026-09-24",
     flows: [
@@ -221,16 +231,19 @@ test("future nomination-style data is not treated as future physical supply", ()
 
 test("missing temperature leaves demand and the storage balance missing, not zero", () => {
   const rows = buildBalance({
+    bihFromTemperature: false, // these tests fix Bosnia as a share
     dates: ["2026-11-20"],
     todayIso: "2026-11-21",
-    flows: [{
-      date: "2026-11-20",
-      kiskundorozsma_hu: 3,
-      kireevo: 20,
-      kiskundorozsma_2: 9,
-      kalotina: 1,
-      published_points: complete,
-    }],
+    flows: [
+      {
+        date: "2026-11-20",
+        kiskundorozsma_hu: 3,
+        kireevo: 20,
+        kiskundorozsma_2: 9,
+        kalotina: 1,
+        published_points: complete,
+      },
+    ],
     temps: [],
     domesticProduction: 0.5,
   });
@@ -249,16 +262,19 @@ async function oneDayWithDeficit(deficit) {
   const { hddDemand } = await import("../src/lib/gas/demand.ts");
   const demand = hddDemand(5);
   return buildBalance({
+    bihFromTemperature: false, // these tests fix Bosnia as a share
     dates: ["2026-12-02"],
     todayIso: "2026-12-02",
-    flows: [{
-      date: "2026-12-02",
-      kiskundorozsma_hu: 0,
-      kireevo: 0,
-      kiskundorozsma_2: 0,
-      kalotina: demand - 0.5 - deficit,
-      published_points: complete,
-    }],
+    flows: [
+      {
+        date: "2026-12-02",
+        kiskundorozsma_hu: 0,
+        kireevo: 0,
+        kiskundorozsma_2: 0,
+        kalotina: demand - 0.5 - deficit,
+        published_points: complete,
+      },
+    ],
     temps: [{ date: "2026-12-02", temperature_c: 5 }],
     domesticProduction: 0.5,
   })[0];
@@ -282,4 +298,35 @@ test("Banatski Dvor withdrawal is capped at 5 mcm/d; the rest is system gas", as
   const row = await oneDayWithDeficit(6.5);
   close(row.storage_withdrawal_mcm, 5);
   close(row.system_gas_mcm, 1.5);
+});
+
+test("Bosnia: from Belgrade temperature by default, share of BG imports when switched off", async () => {
+  const { buildBalance, bihFromTemp } = await import("../src/lib/gas/demand.ts");
+  const { BIH_HDD_MODEL } = await import("../src/lib/gas/config.ts");
+  assert.ok(
+    Math.abs(bihFromTemp(-2) - (BIH_HDD_MODEL.baseMcm + BIH_HDD_MODEL.perHddMcm * 20)) < 1e-12,
+  );
+  assert.equal(bihFromTemp(25), BIH_HDD_MODEL.baseMcm);
+  const flows = [
+    {
+      date: "2026-12-02",
+      kiskundorozsma_hu: 3.9,
+      kireevo: 31.4,
+      kiskundorozsma_2: 22.7,
+      kalotina: 0.1,
+    },
+  ];
+  const args = {
+    dates: ["2026-12-02"],
+    todayIso: "2026-12-03",
+    flows,
+    temps: [{ date: "2026-12-02", temperature_c: -2 }],
+  };
+  const t = buildBalance(args)[0];
+  assert.ok(Math.abs(t.bosnia_consumption_mcm - bihFromTemp(-2)) < 1e-9);
+  const share = buildBalance({ ...args, bihFromTemperature: false, bihShare: 0.07 })[0];
+  assert.ok(Math.abs(share.bosnia_consumption_mcm - (31.4 - 22.7) * 0.07) < 1e-9);
+  // no temperature: falls back to the share
+  const noT = buildBalance({ ...args, temps: [] })[0];
+  assert.ok(Math.abs(noT.bosnia_consumption_mcm - (31.4 - 22.7) * 0.07) < 1e-9);
 });
