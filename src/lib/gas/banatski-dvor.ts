@@ -78,3 +78,14 @@ function addDays(iso: string, n: number): string {
 function addDay(iso: string): string {
   return addDays(iso, 1);
 }
+
+/**
+ * The reported Banatski Dvor withdrawal on a balance row (0 when it is only inferred or absent).
+ * A reported withdrawal is known supply, so the dashboard counts it in supply and balance.
+ */
+export function reportedBdMcm(r: {
+  storage_withdrawal_reported?: boolean;
+  storage_withdrawal_mcm: number;
+}): number {
+  return r.storage_withdrawal_reported ? r.storage_withdrawal_mcm : 0;
+}

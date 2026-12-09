@@ -13,6 +13,7 @@ import { PALETTE } from "@/lib/gas/config";
 import { fmtShortDate } from "@/lib/gas/format";
 import { useFlowUnit, type FlowUnitApi } from "@/state/use-flow-unit";
 import type { BalanceRow } from "@/lib/gas/types";
+import { reportedBdMcm } from "@/lib/gas/banatski-dvor";
 
 type ChartRow = BalanceRow & { system_balance_display: number | null };
 
@@ -28,7 +29,7 @@ export function StorageChart({ data, today }: { data: BalanceRow[]; today: strin
     ...row,
     system_balance_display:
       (row.balance_available ?? row.supply_available)
-        ? u.conv(row.storage_imbalance_raw_mcm)
+        ? u.conv(row.storage_imbalance_raw_mcm + reportedBdMcm(row))
         : null,
   }));
 
@@ -77,7 +78,7 @@ export function StorageChart({ data, today }: { data: BalanceRow[]; today: strin
           {chartData.map((r, i) => (
             <Cell
               key={`${r.date}-${i}`}
-              fill={r.storage_imbalance_raw_mcm >= 0 ? PALETTE.storagePos : PALETTE.storageNeg}
+              fill={(r.system_balance_display ?? 0) >= 0 ? PALETTE.storagePos : PALETTE.storageNeg}
               fillOpacity={0.88}
             />
           ))}
@@ -115,8 +116,9 @@ function StorageTooltip({
   }
 
   const positive = value >= 0;
-  const action =
-    row.storage_imbalance_mcm >= 0
+  const action = row.storage_withdrawal_reported
+    ? `Incl. Banatski Dvor ${u.fmt(row.storage_withdrawal_mcm)} ${u.rate} (reported, flat) · pipeline only ${u.fmt(row.storage_imbalance_raw_mcm)} ${u.rate}`
+    : row.storage_imbalance_mcm >= 0
       ? `Inject up to ${u.fmt(row.storage_imbalance_mcm)} ${u.rate}`
       : `Banatski Dvor withdrawal ${u.fmt(-row.storage_imbalance_mcm)} ${u.rate} (${row.storage_withdrawal_reported ? "reported, flat" : "inferred"})`;
   const residual =
@@ -149,7 +151,7 @@ function StorageTooltip({
         </span>
       </div>
       <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-        {action} · {residual}
+        {row.storage_withdrawal_reported ? action : `${action} · ${residual}`}
       </p>
     </div>
   );
