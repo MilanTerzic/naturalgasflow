@@ -35,7 +35,12 @@ import {
   type GasToPowerAhead,
   type GasToPowerRow,
 } from "@/lib/gas/gas-to-power";
-import { BD_ASSUMED_FULL_ON, GAS_TO_POWER_EFFICIENCY } from "@/lib/gas/config";
+import {
+  BD_ASSUMED_FULL_ON,
+  bdKnownLabel,
+  bdKnownWithdrawal,
+  GAS_TO_POWER_EFFICIENCY,
+} from "@/lib/gas/config";
 import { bdStock } from "@/lib/gas/banatski-dvor";
 import {
   fetchEntsogNetPositions,
@@ -883,12 +888,15 @@ function Newsletter({ today, token }: { today: string; token: string }) {
   const metNomD1 = nomByDay.has(deliveryDay)
     ? nomByDay.get(deliveryDay)! / CONVERSION_MCM_TO_MWH
     : null;
-  // Banatski Dvor keeps withdrawing through a cold spell, so D+1 carries the recent rate.
+  // Banatski Dvor: the reported rate for D+1 (flat until further notice); without one, it keeps
+  // withdrawing through a cold spell, so D+1 carries the recent inferred rate.
   const bdD1 = bdD1Withdrawal(
     [...bdHistory, ...balance],
     today,
     bdEst.partial ? null : bdEst.stock,
     MAX_STORAGE_WITHDRAWAL,
+    3,
+    bdKnownWithdrawal(deliveryDay),
   );
   const expectD1 = d1Expectation({
     day: deliveryDay,
@@ -1222,7 +1230,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       <Section
         shot="hu-storage"
         title="Srbijagas storage balance"
-        subtitle={`Hungary: Srbijagas total stock vs start of series, daily and cumulative withdrawal (ENTSOG allocation at Kiskundorozsma, HU→RS) · Serbia: Banatski Dvor estimated from its ${BANATSKI_DVOR_CAPACITY_MCM} mcm working capacity, assumed full on ${BD_ASSUMED_FULL_ON}, minus inferred withdrawals (deficit > 1 mcm/d, max 5 mcm/d; no daily data published)`}
+        subtitle={`Hungary: Srbijagas total stock vs start of series, daily and cumulative withdrawal (ENTSOG allocation at Kiskundorozsma, HU→RS) · Serbia: Banatski Dvor estimated from its ${BANATSKI_DVOR_CAPACITY_MCM} mcm working capacity, assumed full on ${BD_ASSUMED_FULL_ON}, minus withdrawals: ${bdKnownLabel()}, assumed flat until further notice (no daily stock published)`}
       >
         {huStorage.error && <Unavailable>{huStorage.error}</Unavailable>}
         {huStorage.rows.length > 0 && (
@@ -1493,7 +1501,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       <Section
         shot="balance"
         title="Serbian demand, temperature and supply"
-        subtitle="mcm/d · stacked areas = supply by source (ENTSOG allocation; HU entry split by saved MET nominations; gap to model demand: above 1 mcm/d = Banatski Dvor withdrawal (inferred, max 5 mcm/d), at or below 1 mcm/d or beyond 5 = system gas (linepack / balancing)) · lines = demand from Belgrade temperature (fitted HDD model), dashed = forecast"
+        subtitle="mcm/d · stacked areas = supply by source (ENTSOG allocation; HU entry split by saved MET nominations; Banatski Dvor withdrawal ${bdKnownLabel()}, flat until further notice (before that inferred: gap to model demand above 1 mcm/d, max 5); the rest of the gap = system gas (linepack / balancing)) · lines = demand from Belgrade temperature (fitted HDD model), dashed = forecast"
       >
         {tempsQ.data?.error && <Unavailable>{tempsQ.data.error}</Unavailable>}
         <div className="h-[260px]">
@@ -2151,7 +2159,7 @@ const SOURCE_SERIES = [
   { key: "ru", name: "RU gas (BG route: Kireevo net + Kalotina)", color: PALETTE.bgImport },
   { key: "huOthers", name: "HU storage · Others", color: PALETTE.huOthers },
   { key: "huMet", name: "HU storage · MET", color: PALETTE.huMet },
-  { key: "bd", name: "Banatski Dvor withdrawal (inferred)", color: "#e0a33a" },
+  { key: "bd", name: "Banatski Dvor withdrawal", color: "#e0a33a" },
   { key: "system", name: "System gas (linepack / balancing)", color: "#94a3b8" },
 ] as const;
 
@@ -2165,8 +2173,8 @@ function sourceMix(b: BalanceRows[number], nominations: Map<string, number>) {
     ru: b.imports_from_bulgaria_available_mcm + b.kalotina_entry_mcm,
     huMet: hu.metMcm ?? 0,
     huOthers: hu.othersMcm ?? 0,
-    // Model demand − metered sources, split by rule (buildBalance): a deficit above
-    // 1 mcm/d is Banatski Dvor withdrawal (max 5 mcm/d), the rest is system gas.
+    // Model demand − metered sources (buildBalance): Banatski Dvor at the reported rate where
+    // there is one, else a deficit above 1 mcm/d (max 5 mcm/d); the rest is system gas.
     bd: b.storage_withdrawal_mcm,
     system: b.system_gas_mcm ?? 0,
     injection: b.storage_injection_mcm,

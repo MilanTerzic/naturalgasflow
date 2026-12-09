@@ -238,8 +238,11 @@ export function HuStoragePanel({
           color={PALETTE.kalotina}
           foot={
             bd?.from
-              ? `est. · −${bd.withdrawn.toFixed(1)} mcm inferred since ${shortDay(bd.from)}${bd.partial ? " (partial)" : ""}`
-              : "assumed full · no withdrawal inferred"
+              ? `est. · −${bd.withdrawn.toFixed(1)} mcm ${bd.reported ? "withdrawn" : "inferred"} since ${shortDay(bd.from)}${bd.partial ? " (partial)" : ""}` +
+                (bd.rate !== null
+                  ? ` · ${bd.rate.toFixed(1)} mcm/d reported, flat: ~${bd.daysLeft} d left (to ${shortDay(bd.emptyOn as string)})`
+                  : "")
+              : "assumed full · no withdrawal counted"
           }
         />
       </div>

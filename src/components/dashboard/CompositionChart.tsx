@@ -10,10 +10,14 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { PALETTE } from "@/lib/gas/config";
+import { bdKnownLabel, PALETTE } from "@/lib/gas/config";
 import { fmtMcm, fmtShortDate } from "@/lib/gas/format";
 import type { BalanceRow } from "@/lib/gas/types";
-import { splitHungaryEntry, type MetHuNomination, type HungarySplit } from "@/lib/gas/met-nominations";
+import {
+  splitHungaryEntry,
+  type MetHuNomination,
+  type HungarySplit,
+} from "@/lib/gas/met-nominations";
 import { CONVERSION_MCM_TO_MWH } from "@/lib/gas/config";
 import { useFlowUnit, type FlowUnitApi } from "@/state/use-flow-unit";
 
@@ -25,7 +29,10 @@ interface TooltipPayload {
   value?: unknown;
   color?: string;
   dataKey?: string;
-  payload?: BalanceRow & { chart_hungary_status?: HungarySplit["status"]; chart_met_nominated_mwh?: number | null };
+  payload?: BalanceRow & {
+    chart_hungary_status?: HungarySplit["status"];
+    chart_met_nominated_mwh?: number | null;
+  };
 }
 
 interface LegendPayload {
@@ -33,9 +40,10 @@ interface LegendPayload {
   color?: string;
 }
 
-
 export function CompositionChart({
-  data, today, nominations,
+  data,
+  today,
+  nominations,
 }: {
   data: BalanceRow[];
   today: string;
@@ -52,7 +60,9 @@ export function CompositionChart({
     );
     return {
       ...row,
-      chart_bg_available: row.supply_available ? u.conv(row.imports_from_bulgaria_available_mcm) : null,
+      chart_bg_available: row.supply_available
+        ? u.conv(row.imports_from_bulgaria_available_mcm)
+        : null,
       chart_kalotina: row.supply_available ? u.conv(row.kalotina_entry_mcm) : null,
       chart_hungary_met: u.conv(hungarySplit.metMcm),
       chart_hungary_others: u.conv(hungarySplit.othersMcm),
@@ -165,7 +175,7 @@ export function CompositionChart({
           type="monotone"
           dataKey="chart_bd_withdrawal"
           stackId="supply"
-          name="Banatski Dvor withdrawal (inferred)"
+          name={`Banatski Dvor withdrawal (${bdKnownLabel()}; inferred before)`}
           stroke={BD_AREA}
           strokeDasharray="3 2"
           fill={BD_AREA}
@@ -257,9 +267,10 @@ function CompositionTooltip({
           )}
           {row?.source_type === "provisional" ? (
             <span className="rounded bg-blue-50 px-1.5 py-0.5 text-blue-800">
-              Provisional · {row.provisional_sources?.map((source) =>
-                source === "renomination" ? "Renomination" : "Nomination",
-              ).join(" + ") ?? "ENTSOG nomination"}
+              Provisional ·{" "}
+              {row.provisional_sources
+                ?.map((source) => (source === "renomination" ? "Renomination" : "Nomination"))
+                .join(" + ") ?? "ENTSOG nomination"}
             </span>
           ) : row?.is_estimated ? (
             <span className="rounded bg-amber-50 px-1.5 py-0.5 text-amber-800">Estimated</span>
@@ -272,8 +283,8 @@ function CompositionTooltip({
       </div>
       {row?.chart_hungary_status === "over_nomination" && (
         <p className="mt-2 rounded bg-amber-50 px-2 py-1 text-amber-900">
-          MET nomination exceeds observed Hungary entry. The full entry is
-          shown under Others until the figures reconcile.
+          MET nomination exceeds observed Hungary entry. The full entry is shown under Others until
+          the figures reconcile.
         </p>
       )}
       {row?.chart_hungary_status === "default_zero" && (
@@ -283,8 +294,9 @@ function CompositionTooltip({
       )}
       {row?.chart_met_nominated_mwh != null && (
         <p className="mt-2 text-muted-foreground">
-          Saved MET nomination: {row.chart_met_nominated_mwh.toLocaleString("en-GB", { maximumFractionDigits: 3 })} MWh/day
-          ({fmtMcm(row.chart_met_nominated_mwh / CONVERSION_MCM_TO_MWH)} mcm/day)
+          Saved MET nomination:{" "}
+          {row.chart_met_nominated_mwh.toLocaleString("en-GB", { maximumFractionDigits: 3 })}{" "}
+          MWh/day ({fmtMcm(row.chart_met_nominated_mwh / CONVERSION_MCM_TO_MWH)} mcm/day)
         </p>
       )}
       <div className="mt-2 space-y-1.5">

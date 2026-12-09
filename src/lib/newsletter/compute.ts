@@ -359,8 +359,9 @@ export interface D1Expectation {
 }
 
 /**
- * Banatski Dvor withdrawal expected for D+1: the mean of the last `days` complete balance days
- * before today (supply-gap rule), capped by the cap and by the estimated stock left.
+ * Banatski Dvor withdrawal expected for D+1: the reported rate when there is one (capped by the
+ * stock left only), otherwise the mean of the last `days` complete balance days before today
+ * (supply-gap rule), capped by the cap and by the estimated stock left.
  */
 export function bdD1Withdrawal(
   rows: {
@@ -373,7 +374,10 @@ export function bdD1Withdrawal(
   stockLeft: number | null,
   cap: number,
   days = 3,
+  reported: number | null = null,
 ): { mcm: number | null; days: number } {
+  if (reported !== null)
+    return { mcm: Math.max(0, Math.min(reported, stockLeft ?? reported)), days: 0 };
   const recent = rows
     .filter((r) => r.date < today && !r.is_forecast && r.balance_available)
     .sort((a, b) => b.date.localeCompare(a.date))

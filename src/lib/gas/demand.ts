@@ -8,6 +8,7 @@ import {
   hddNonPowerDemand,
 } from "./demand-adjust";
 import {
+  bdKnownWithdrawal,
   BD_WITHDRAWAL_THRESHOLD_MCM,
   BIH_HDD_MODEL,
   BIH_SHARE,
@@ -117,6 +118,8 @@ export interface BuildBalanceArgs {
   maxStorageWithdrawal?: number;
   /** Deficit above which Banatski Dvor is assumed to withdraw, mcm/d (below: system gas). */
   bdWithdrawalThreshold?: number;
+  /** Reported Banatski Dvor rate per gas day (null = infer by the rule); default BD_KNOWN_WITHDRAWAL. */
+  knownBdWithdrawal?: (date: string) => number | null;
   /** "hdd_power" only: ENTSO-E gas burn per past day, mcm/d (today and later use the forecast). */
   powerBurnByDate?: Record<string, number | null | undefined>;
   /**
@@ -186,6 +189,7 @@ export function buildBalance(args: BuildBalanceArgs): BalanceRow[] {
     maxStorageInjection = MAX_STORAGE_INJECTION,
     maxStorageWithdrawal = MAX_STORAGE_WITHDRAWAL,
     bdWithdrawalThreshold = BD_WITHDRAWAL_THRESHOLD_MCM,
+    knownBdWithdrawal = bdKnownWithdrawal,
     powerBurnByDate,
     powerBurnAhead,
     biasMcm = 0,
@@ -352,14 +356,20 @@ export function buildBalance(args: BuildBalanceArgs): BalanceRow[] {
     // Surplus: injection up to its cap. Deficit up to the threshold: system gas (linepack /
     // balancing), no storage action. Larger deficit: Banatski Dvor withdrawal up to its cap;
     // anything beyond the cap is system gas too.
+    // A reported Banatski Dvor rate replaces the rule (forecast days included: it is assumed
+    // flat until further notice); the rest of the gap is system gas or a residual surplus.
+    const knownBd = knownBdWithdrawal(date);
     const deficit = Math.max(-storage_imbalance_raw_mcm, 0);
-    const storage_imbalance_mcm = !balanceComputable
-      ? 0
-      : storage_imbalance_raw_mcm >= 0
-        ? Math.min(storage_imbalance_raw_mcm, maxStorageInjection)
-        : deficit <= bdWithdrawalThreshold
+    const storage_imbalance_mcm =
+      knownBd !== null
+        ? -knownBd
+        : !balanceComputable
           ? 0
-          : -Math.min(deficit, maxStorageWithdrawal);
+          : storage_imbalance_raw_mcm >= 0
+            ? Math.min(storage_imbalance_raw_mcm, maxStorageInjection)
+            : deficit <= bdWithdrawalThreshold
+              ? 0
+              : -Math.min(deficit, maxStorageWithdrawal);
     const residual_gap_mcm = balanceComputable
       ? storage_imbalance_raw_mcm - storage_imbalance_mcm
       : 0;
@@ -397,6 +407,7 @@ export function buildBalance(args: BuildBalanceArgs): BalanceRow[] {
       residual_gap_mcm,
       storage_injection_mcm,
       storage_withdrawal_mcm,
+      storage_withdrawal_reported: knownBd !== null || undefined,
       system_gas_mcm,
     };
   });

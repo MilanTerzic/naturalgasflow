@@ -65,6 +65,8 @@ export interface BalanceRow {
   residual_gap_mcm: number;
   storage_injection_mcm: number;
   storage_withdrawal_mcm: number;
+  /** True when storage_withdrawal_mcm is the reported Banatski Dvor rate, not inferred. */
+  storage_withdrawal_reported?: boolean;
   /** Deficit not taken from Banatski Dvor: linepack / balancing gas, mcm/d. */
   system_gas_mcm?: number;
 }
