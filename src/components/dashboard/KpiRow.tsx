@@ -10,11 +10,14 @@ import {
 import { KpiCard } from "./KpiCard";
 import { fmtTemp } from "@/lib/gas/format";
 import { useFlowUnit } from "@/state/use-flow-unit";
+import { useDashboard } from "@/state/dashboard-context";
+import { BIH_HDD_MODEL } from "@/lib/gas/config";
 import type { BalanceRow } from "@/lib/gas/types";
 import { reportedBdMcm } from "@/lib/gas/banatski-dvor";
 
 export function KpiRow({ balance, selectedDate }: { balance: BalanceRow[]; selectedDate: string }) {
   const u = useFlowUnit();
+  const { bihFromTemperature, bihShare } = useDashboard();
   const fmtDelta = (a: number) => u.fmt(a);
   const idx = (() => {
     let i = balance.findIndex((row) => row.date === selectedDate);
@@ -104,7 +107,7 @@ export function KpiRow({ balance, selectedDate }: { balance: BalanceRow[]; selec
         />
         <KpiCard
           label="Available supply"
-          info="ENTSOG allocations: Kalotina + Kireevo (net of the Horgoš transit to Hungary) + Kiskundorozsma, minus the Bosnia share, plus domestic production, plus Banatski Dvor withdrawal where it is reported (not inferred). Shown only when every point has published data."
+          info="ENTSOG allocations: Kalotina + Kireevo (net of the Horgoš transit to Hungary) + Kiskundorozsma, minus Bosnia's consumption (modelled), plus domestic production, plus Banatski Dvor withdrawal where it is reported (not inferred). Shown only when every point has published data."
           value={supplyAvailable ? u.fmt(supplyTotal) : "-"}
           unit={u.rate}
           hint={
@@ -188,10 +191,19 @@ export function KpiRow({ balance, selectedDate }: { balance: BalanceRow[]; selec
         />
         <KpiCard
           label="Bosnia export"
-          info="Bosnia is supplied through Serbia. Modelled as a fixed share of the Bulgarian import (set in the sidebar), not measured."
+          info={
+            bihFromTemperature
+              ? `Bosnia is supplied through Serbia (Zvornik) and is deducted from supply. Not measured: modelled from Belgrade daily mean temperature T as ${BIH_HDD_MODEL.baseMcm} + ${BIH_HDD_MODEL.perHddMcm} × max(${BIH_HDD_MODEL.baseTempC} − T, 0) mcm/d, fitted on ${BIH_HDD_MODEL.calibratedOn}. Switch to a share of the Bulgarian import in the sidebar.`
+              : `Bosnia is supplied through Serbia (Zvornik) and is deducted from supply. Not measured: modelled as ${(bihShare * 100).toFixed(1)}% of the net Bulgarian import (set in the sidebar).`
+          }
           value={supplyAvailable ? u.fmt(cur.bosnia_consumption_mcm) : "-"}
           unit={u.rate}
-          hint={estimatedHint ?? "Share of Bulgaria import"}
+          hint={
+            estimatedHint ??
+            (bihFromTemperature
+              ? `From Belgrade temperature ${fmtTemp(cur.temperature_c)}`
+              : `${(bihShare * 100).toFixed(1)}% of Bulgaria import`)
+          }
           icon={<ArrowDownToLine />}
           estimated={cur.is_estimated}
         />
