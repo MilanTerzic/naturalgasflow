@@ -11,6 +11,7 @@ import { KpiCard } from "./KpiCard";
 import { fmtTemp } from "@/lib/gas/format";
 import { useFlowUnit } from "@/state/use-flow-unit";
 import type { BalanceRow } from "@/lib/gas/types";
+import { reportedBdMcm } from "@/lib/gas/banatski-dvor";
 
 export function KpiRow({ balance, selectedDate }: { balance: BalanceRow[]; selectedDate: string }) {
   const u = useFlowUnit();
@@ -42,13 +43,22 @@ export function KpiRow({ balance, selectedDate }: { balance: BalanceRow[]; selec
       : `Estimated from ENTSOG ${provisionalText}; allocation not yet published`;
   // Storage balance needs supply and a demand estimate (temperature); older rows lack the flag.
   const supplyAvailable = cur.balance_available ?? cur.supply_available;
-  const rawBalance = cur.storage_imbalance_raw_mcm;
+  // A reported Banatski Dvor withdrawal is known supply: counted in supply and balance.
+  const bdIn = reportedBdMcm(cur);
+  const supplyTotal = cur.serbian_available_supply_mcm + bdIn;
+  const rawBalance = cur.storage_imbalance_raw_mcm + bdIn;
+  const supplyDelta =
+    prev && (prev.balance_available ?? prev.supply_available)
+      ? supplyTotal - (prev.serbian_available_supply_mcm + reportedBdMcm(prev))
+      : null;
   const balanceTone = !supplyAvailable ? "warning" : rawBalance >= 0 ? "positive" : "negative";
   const balanceStatus = !supplyAvailable ? "Unavailable" : rawBalance >= 0 ? "Surplus" : "Deficit";
   const storageActionHint =
-    cur.storage_imbalance_mcm >= 0
-      ? `Storage action: inject up to ${u.fmt(cur.storage_imbalance_mcm)} ${u.rate}`
-      : `Banatski Dvor withdrawal ${u.fmt(-cur.storage_imbalance_mcm)} ${u.rate} (${cur.storage_withdrawal_reported ? "reported, flat" : "inferred"})`;
+    bdIn > 0
+      ? `Incl. Banatski Dvor ${u.fmt(bdIn)} ${u.rate} (reported, flat) · pipeline only ${u.fmt(cur.storage_imbalance_raw_mcm)} ${u.rate}`
+      : cur.storage_imbalance_mcm >= 0
+        ? `Storage action: inject up to ${u.fmt(cur.storage_imbalance_mcm)} ${u.rate}`
+        : `Banatski Dvor withdrawal ${u.fmt(-cur.storage_imbalance_mcm)} ${u.rate} (${cur.storage_withdrawal_reported ? "reported, flat" : "inferred"})`;
   const residualHint =
     Math.abs(cur.residual_gap_mcm) < 0.005
       ? "No residual gap after storage"
@@ -56,7 +66,9 @@ export function KpiRow({ balance, selectedDate }: { balance: BalanceRow[]; selec
         ? `Residual surplus ${u.fmt(cur.residual_gap_mcm)} ${u.rate}`
         : `System gas ${u.fmt(-cur.residual_gap_mcm)} ${u.rate} (linepack / balancing)`;
   const balanceHint = supplyAvailable
-    ? `${storageActionHint} · ${residualHint}`
+    ? bdIn > 0
+      ? storageActionHint
+      : `${storageActionHint} · ${residualHint}`
     : "Allocation inputs are incomplete; no system balance is calculated.";
 
   return (
@@ -92,23 +104,28 @@ export function KpiRow({ balance, selectedDate }: { balance: BalanceRow[]; selec
         />
         <KpiCard
           label="Available supply"
-          info="ENTSOG allocations: Kalotina + Kireevo (net of the Horgoš transit to Hungary) + Kiskundorozsma, minus the Bosnia share, plus domestic production. Shown only when every point has published data."
-          value={supplyAvailable ? u.fmt(cur.serbian_available_supply_mcm) : "-"}
+          info="ENTSOG allocations: Kalotina + Kireevo (net of the Horgoš transit to Hungary) + Kiskundorozsma, minus the Bosnia share, plus domestic production, plus Banatski Dvor withdrawal where it is reported (not inferred). Shown only when every point has published data."
+          value={supplyAvailable ? u.fmt(supplyTotal) : "-"}
           unit={u.rate}
           hint={
             supplyAvailable
-              ? (estimatedHint ?? "Total supply available to Serbia")
+              ? [
+                  bdIn > 0 ? `Incl. Banatski Dvor ${u.fmt(bdIn)} ${u.rate} (reported)` : null,
+                  estimatedHint ?? (bdIn > 0 ? null : "Total supply available to Serbia"),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
               : "Incomplete allocation inputs — supply not calculated"
           }
           formatDelta={fmtDelta}
-          delta={supplyAvailable ? delta("serbian_available_supply_mcm") : null}
+          delta={supplyAvailable ? supplyDelta : null}
           variant="primary"
           icon={<Gauge />}
           estimated={cur.is_estimated}
         />
         <KpiCard
           label="System balance"
-          info="Available supply minus forecast demand. A surplus is gas that has to go into storage; a deficit has to come out. Not calculated when supply or temperature is missing."
+          info="Available supply (including a reported Banatski Dvor withdrawal) minus forecast demand. A surplus is gas that has to go into storage; a deficit has to come out. Not calculated when supply or temperature is missing."
           value={supplyAvailable ? u.fmt(rawBalance) : "-"}
           unit={u.rate}
           hint={

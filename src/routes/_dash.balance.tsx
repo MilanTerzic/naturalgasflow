@@ -70,7 +70,8 @@ function BalancePage() {
   // "HU entry" for days ENTSOG has not published an allocation for yet (typically tomorrow).
   const rbpQuery = useQuery({
     queryKey: ["balance-rbp-kkd1", today],
-    queryFn: () => fetchRbpBookings({ data: { from: today, to: nextNominationDay(nextNominationDay(today)) } }),
+    queryFn: () =>
+      fetchRbpBookings({ data: { from: today, to: nextNominationDay(nextNominationDay(today)) } }),
     enabled: mode === "live",
     staleTime: 5 * 60 * 1000,
     refetchOnWindowFocus: false,
@@ -146,7 +147,7 @@ function BalancePage() {
               </ChartCard>
               <ChartCard
                 title="Daily gas balance"
-                description={`Supply minus demand on days with published allocations, ${rate}. Future days stay blank.`}
+                description={`Supply (incl. reported Banatski Dvor withdrawal) minus demand on days with published allocations, ${rate}. Future days stay blank.`}
                 info="Green bars are a surplus that storage has to absorb (injection), red bars a deficit storage has to cover (withdrawal). The tooltip shows how much the storage limits allow and what would be left over. Days with missing supply or temperature have no bar."
                 height={260}
               >
