@@ -116,8 +116,39 @@ export const MAX_STORAGE_WITHDRAWAL = 5.0;
  * (linepack / balancing), and so is any part above the withdrawal cap.
  */
 export const BD_WITHDRAWAL_THRESHOLD_MCM = 1.0;
-/** Banatski Dvor is assumed full on this gas day; inferred withdrawals are deducted after it. */
-export const BD_ASSUMED_FULL_ON = "2026-11-01";
+/**
+ * Banatski Dvor is assumed full on this gas day; withdrawals are deducted after it. Set to the
+ * eve of the reported withdrawal start (BD_KNOWN_WITHDRAWAL), since it did not withdraw before.
+ */
+export const BD_ASSUMED_FULL_ON = "2026-11-30";
+/**
+ * Reported Banatski Dvor withdrawal: a flat rate from `from` (inclusive) to `to` (inclusive;
+ * null = until further notice, so forecast days carry it too). On these days it replaces the
+ * deficit rule: storage withdrawal is this rate, and the rest of the supply gap is system gas
+ * (or a residual surplus).
+ */
+export const BD_KNOWN_WITHDRAWAL: { from: string; to: string | null; mcmPerDay: number } = {
+  from: "2026-12-01",
+  to: null,
+  mcmPerDay: 3.0,
+};
+/** Short label for the reported rate, e.g. "3 mcm/d reported from 1 Dec". */
+export function bdKnownLabel(): string {
+  const k = BD_KNOWN_WITHDRAWAL;
+  const day = (iso: string) =>
+    new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+    });
+  return `${k.mcmPerDay} mcm/d reported from ${day(k.from)}${k.to ? ` to ${day(k.to)}` : ""}`;
+}
+/** Reported Banatski Dvor withdrawal for a gas day, mcm/d; null outside the reported window. */
+export function bdKnownWithdrawal(date: string): number | null {
+  const k = BD_KNOWN_WITHDRAWAL;
+  if (date < k.from || (k.to !== null && date > k.to)) return null;
+  return k.mcmPerDay;
+}
 export const CURVE_SHIFT_DEFAULT = 0.0;
 export const CURVE_DISTORTION_DEFAULT = 1.0;
 export const DEMAND_FLOOR_MCM = 4.0;

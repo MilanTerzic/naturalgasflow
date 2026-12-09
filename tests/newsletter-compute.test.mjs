@@ -298,6 +298,9 @@ test("D+1 import need deducts the recent Banatski Dvor withdrawal, capped by sto
   assert.deepEqual(bdD1Withdrawal(rows, "2026-12-03", 100, 5), { mcm: 2, days: 3 });
   assert.equal(bdD1Withdrawal(rows, "2026-12-03", 1.5, 5).mcm, 1.5);
   assert.deepEqual(bdD1Withdrawal([], "2026-12-03", 100, 5), { mcm: null, days: 0 });
+  // A reported rate is used as is, capped only by the stock left.
+  assert.deepEqual(bdD1Withdrawal(rows, "2026-12-03", 100, 5, 3, 3), { mcm: 3, days: 0 });
+  assert.equal(bdD1Withdrawal([], "2026-12-03", 2, 5, 3, 3).mcm, 2);
   const e = d1Expectation({
     day: "2026-12-04",
     demand: 17.2,
@@ -309,5 +312,8 @@ test("D+1 import need deducts the recent Banatski Dvor withdrawal, capped by sto
     metNominated: null,
   });
   assert.ok(Math.abs(e.net - 14.7) < 1e-9);
-  assert.match(d1Sentence(e, 0.5), /\(demand − 0\.5 domestic production − 2\.0 Banatski Dvor withdrawal\)/);
+  assert.match(
+    d1Sentence(e, 0.5),
+    /\(demand − 0\.5 domestic production − 2\.0 Banatski Dvor withdrawal\)/,
+  );
 });

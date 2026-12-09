@@ -258,7 +258,7 @@ test("missing temperature leaves demand and the storage balance missing, not zer
 });
 
 // Deficit split: > 1 mcm/d is Banatski Dvor (max 5 mcm/d), the rest is system gas.
-async function oneDayWithDeficit(deficit) {
+async function oneDayWithDeficit(deficit, knownBdWithdrawal = () => null) {
   const { hddDemand } = await import("../src/lib/gas/demand.ts");
   const demand = hddDemand(5);
   return buildBalance({
@@ -277,6 +277,7 @@ async function oneDayWithDeficit(deficit) {
     ],
     temps: [{ date: "2026-12-02", temperature_c: 5 }],
     domesticProduction: 0.5,
+    knownBdWithdrawal,
   })[0];
 }
 
@@ -298,6 +299,25 @@ test("Banatski Dvor withdrawal is capped at 5 mcm/d; the rest is system gas", as
   const row = await oneDayWithDeficit(6.5);
   close(row.storage_withdrawal_mcm, 5);
   close(row.system_gas_mcm, 1.5);
+});
+
+test("a reported Banatski Dvor rate replaces the rule; the rest of the gap is system gas", async () => {
+  const flat3 = () => 3;
+  const big = await oneDayWithDeficit(6.5, flat3);
+  close(big.storage_withdrawal_mcm, 3);
+  close(big.system_gas_mcm, 3.5);
+  assert.equal(big.storage_withdrawal_reported, true);
+  const small = await oneDayWithDeficit(0.8, flat3);
+  close(small.storage_withdrawal_mcm, 3);
+  close(small.system_gas_mcm, 0);
+  close(small.residual_gap_mcm, 2.2); // reported gas beyond the gap: residual surplus
+});
+
+test("the default reported rate is 3 mcm/d from 1 Dec 2026, flat onwards", async () => {
+  const { bdKnownWithdrawal } = await import("../src/lib/gas/config.ts");
+  assert.equal(bdKnownWithdrawal("2026-11-30"), null);
+  assert.equal(bdKnownWithdrawal("2026-12-01"), 3);
+  assert.equal(bdKnownWithdrawal("2027-02-15"), 3);
 });
 
 test("Bosnia: from Belgrade temperature by default, share of BG imports when switched off", async () => {

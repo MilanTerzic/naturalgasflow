@@ -26,9 +26,10 @@ export function StorageChart({ data, today }: { data: BalanceRow[]; today: strin
   const todayTs = Date.parse(`${today}T00:00:00Z`);
   const chartData: ChartRow[] = data.map((row) => ({
     ...row,
-    system_balance_display: (row.balance_available ?? row.supply_available)
-      ? u.conv(row.storage_imbalance_raw_mcm)
-      : null,
+    system_balance_display:
+      (row.balance_available ?? row.supply_available)
+        ? u.conv(row.storage_imbalance_raw_mcm)
+        : null,
   }));
 
   return (
@@ -117,7 +118,7 @@ function StorageTooltip({
   const action =
     row.storage_imbalance_mcm >= 0
       ? `Inject up to ${u.fmt(row.storage_imbalance_mcm)} ${u.rate}`
-      : `Banatski Dvor withdrawal ${u.fmt(-row.storage_imbalance_mcm)} ${u.rate} (inferred)`;
+      : `Banatski Dvor withdrawal ${u.fmt(-row.storage_imbalance_mcm)} ${u.rate} (${row.storage_withdrawal_reported ? "reported, flat" : "inferred"})`;
   const residual =
     Math.abs(row.residual_gap_mcm) < 0.005
       ? "No residual gap"
