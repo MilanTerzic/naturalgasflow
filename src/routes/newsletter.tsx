@@ -2156,10 +2156,10 @@ type BalanceRows = ReturnType<typeof buildBalance>;
 
 const SOURCE_SERIES = [
   { key: "domestic", name: "Domestic production", color: "#5f86a8" },
+  { key: "bd", name: "Banatski Dvor withdrawal", color: "#e0a33a" },
   { key: "ru", name: "RU gas (BG route: Kireevo net + Kalotina)", color: PALETTE.bgImport },
   { key: "huOthers", name: "HU storage · Others", color: PALETTE.huOthers },
   { key: "huMet", name: "HU storage · MET", color: PALETTE.huMet },
-  { key: "bd", name: "Banatski Dvor withdrawal", color: "#e0a33a" },
   { key: "system", name: "System gas (linepack / balancing)", color: "#94a3b8" },
 ] as const;
 
