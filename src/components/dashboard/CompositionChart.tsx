@@ -123,6 +123,27 @@ export function CompositionChart({
         />
         <Area
           type="monotone"
+          dataKey="chart_production"
+          stackId="supply"
+          name="Domestic production"
+          stroke={PALETTE.production}
+          fill={PALETTE.production}
+          fillOpacity={0.72}
+          isAnimationActive={false}
+        />
+        <Area
+          type="monotone"
+          dataKey="chart_bd_withdrawal"
+          stackId="supply"
+          name={`Banatski Dvor withdrawal (${bdKnownLabel()}; inferred before)`}
+          stroke={BD_AREA}
+          strokeDasharray="3 2"
+          fill={BD_AREA}
+          fillOpacity={0.45}
+          isAnimationActive={false}
+        />
+        <Area
+          type="monotone"
           dataKey="chart_bg_available"
           stackId="supply"
           name="Bulgaria available"
@@ -159,27 +180,6 @@ export function CompositionChart({
           stroke={PALETTE.huMet}
           fill={PALETTE.huMet}
           fillOpacity={0.82}
-          isAnimationActive={false}
-        />
-        <Area
-          type="monotone"
-          dataKey="chart_production"
-          stackId="supply"
-          name="Domestic production"
-          stroke={PALETTE.production}
-          fill={PALETTE.production}
-          fillOpacity={0.72}
-          isAnimationActive={false}
-        />
-        <Area
-          type="monotone"
-          dataKey="chart_bd_withdrawal"
-          stackId="supply"
-          name={`Banatski Dvor withdrawal (${bdKnownLabel()}; inferred before)`}
-          stroke={BD_AREA}
-          strokeDasharray="3 2"
-          fill={BD_AREA}
-          fillOpacity={0.45}
           isAnimationActive={false}
         />
         <Area
