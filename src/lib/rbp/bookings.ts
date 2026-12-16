@@ -183,7 +183,7 @@ export function aggregateByDay(
 
 // ------------------------------------------------------------------ daily bookings by TSO
 
-export type RbpTsoGroup = "Gastrans" | "Transportgas Srbija" | "FGSZ";
+export type RbpTsoGroup = "Gastrans" | "Transportgas Srbija" | "FGSZ" | "Bulgartransgaz";
 
 export interface DailyBooking {
   /** Gas day the capacity is valid for. */
@@ -204,15 +204,19 @@ export const RBP_KKD1 = "Kiskundorozsma (HU) / Kiskundorozsma (RS)";
  * Offering TSO → tracker group. FGSZ ("FGSZ.TSO") counts only at KKD1: there it sells the
  * HU exit side on its own (Transportgas sells the RS entry separately). At Kiskundorozsma 2
  * FGSZ's rows mirror Gastrans' bundled auctions, so taking them too would double-count.
+ * Bulgartransgaz likewise counts only at Kalotina, where it sells the BG exit side
+ * (Transportgas sells the RS entry); at Kireevo its rows would mirror Gastrans' auctions.
  */
 const tsoGroup = (name: string, point: string): RbpTsoGroup | null =>
-  /gastrans/i.test(name)
+  /gastrans/i.test(name) && !/bulgartransgaz/i.test(name)
     ? "Gastrans"
     : /transportgas/i.test(name)
       ? "Transportgas Srbija"
       : /fgsz/i.test(name) && point === RBP_KKD1
         ? "FGSZ"
-        : null;
+        : /bulgartransgaz/i.test(name) && point.startsWith("Kalotina")
+          ? "Bulgartransgaz"
+          : null;
 
 const nameHas = (name: string, re: RegExp) => re.test(name);
 
@@ -254,7 +258,7 @@ export function rbpDirection(a: RbpAllocation): { label: string; reverse: boolea
 /**
  * Closed Day-ahead (daily) auctions with a published allocation > 0, per gas day in
  * [from, to] inclusive of listed days, grouped by TSO, point and direction. The TSO is the
- * offering TSO (Gastrans, Transportgas Srbija, and FGSZ at KKD1 only). Auctions with no published allocation are left out (not zero).
+ * offering TSO (Gastrans, Transportgas Srbija, FGSZ at KKD1 only and Bulgartransgaz at Kalotina only). Auctions with no published allocation are left out (not zero).
  */
 export function dailyBookings(allocations: RbpAllocation[], days: string[]): DailyBooking[] {
   const want = new Set(days);

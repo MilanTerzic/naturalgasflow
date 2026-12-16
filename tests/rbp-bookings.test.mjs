@@ -89,3 +89,19 @@ test("D+1 day-ahead results are final only when yesterday's auction set is all c
   // monthly products never count
   assert.equal(dayAheadStatus([{ ...row("2026-12-08", "Closed", "m"), productType: "Monthly" }], "2026-12-08").final, false);
 });
+
+test("Kalotina: Bulgartransgaz BG-exit day-ahead bookings are tracked; Kireevo rows are not", () => {
+  const kal = { point: "Kalotina (BG)/Dimitrovgrad (RS)", exitTso: "Bulgartransgaz EAD", entryTso: "Transportgas Srbija doo", unit: "kWh/d", allocatedMcm: 0.5 };
+  const list = dailyBookings(
+    [
+      da({ ...kal, offeringTso: "Bulgartransgaz EAD" }),
+      da({ ...kal, offeringTso: "Bulgartransgaz EAD", auctionCode: "r", exitTso: "Transportgas Srbija doo", entryTso: "Bulgartransgaz EAD", allocatedMcm: 0.2 }),
+      da({ point: "Kireevo (BG) / Zaychar (RS)", exitTso: "Bulgartransgaz EAD", entryTso: "Gastrans d.o.o. Novi Sad", offeringTso: "Bulgartransgaz EAD", auctionCode: "k" }),
+    ],
+    ["2026-12-07"],
+  );
+  assert.equal(list.length, 2);
+  assert.ok(list.every((b) => b.tso === "Bulgartransgaz" && b.point.startsWith("Kalotina")));
+  assert.equal(list.find((b) => !b.reverse).direction, "BG→RS (flow)");
+  assert.equal(list.find((b) => b.reverse).direction, "RS→BG (reverse)");
+});

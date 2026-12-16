@@ -1211,7 +1211,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       <Section
         shot="bookings"
         title="Daily bookings tracker"
-        subtitle="RBP day-ahead · Gastrans, Transportgas Srbija, FGSZ (KKD1) · mcm/d"
+        subtitle="RBP day-ahead · Gastrans, Transportgas Srbija, FGSZ (KKD1), Bulgartransgaz (Kalotina) · mcm/d"
       >
         <DailyBookingsTable
           bookings={dailyBk}
@@ -2026,8 +2026,9 @@ function CapacityTable({
 
 /** Order rows by point, flow before reverse, so the same line is always in the same place. */
 const BOOKING_POINT_ORDER = ["Kireevo", "Kiskundorozsma 2", "Kalotina", "Kiskundorozsma 1"];
-// KKD1 can carry an FGSZ (HU exit) and a Transportgas (RS entry) row; FGSZ first.
-const BOOKING_TSO_ORDER = ["Gastrans", "FGSZ", "Transportgas Srbija"];
+// KKD1 can carry an FGSZ (HU exit) and a Transportgas (RS entry) row, Kalotina a
+// Bulgartransgaz (BG exit) and a Transportgas row; the foreign exit side first.
+const BOOKING_TSO_ORDER = ["Gastrans", "FGSZ", "Bulgartransgaz", "Transportgas Srbija"];
 
 function DailyBookingsTable({
   bookings,
@@ -2076,7 +2077,8 @@ function DailyBookingsTable({
   return (
     <div className="mt-4">
       <div className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-        Daily bookings tracker (RBP day-ahead) · Gastrans, Transportgas Srbija, FGSZ (KKD1) · mcm/d
+        Daily bookings tracker (RBP day-ahead) · Gastrans, Transportgas Srbija, FGSZ (KKD1),
+        Bulgartransgaz (Kalotina) · mcm/d
       </div>
       {rows.length === 0 ? (
         <p className="mt-1 text-[12px] text-muted-foreground">
@@ -2145,8 +2147,9 @@ function DailyBookingsTable({
         Blue = flow direction, purple ↩ = reverse. Column fill height is the booked volume on one
         common scale; · = no daily booking. Closed day-ahead auctions with a published allocation;
         within-day auctions and long-term contracts outside RBP are not included. FGSZ is shown at
-        KKD1 only (HU exit side); at Kiskundorozsma 2 its auctions are bundled with Gastrans. The
-        newsletter is sent once all D+1 day-ahead results are final.
+        KKD1 only (HU exit side); at Kiskundorozsma 2 its auctions are bundled with Gastrans.
+        Bulgartransgaz is shown at Kalotina only (BG exit side); at Kireevo its auctions are bundled
+        with Gastrans. The newsletter is sent once all D+1 day-ahead results are final.
       </p>
     </div>
   );
