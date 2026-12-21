@@ -37,13 +37,17 @@ export function KpiRow({ balance, selectedDate }: { balance: BalanceRow[]; selec
   };
 
   const provisionalText = cur.provisional_sources?.length
-    ? cur.provisional_sources.join(" / ")
-    : "nominations";
+    ? cur.provisional_sources
+        .map((s) =>
+          s === "rbp_booked" ? "RBP day-ahead booking (renomination unavailable)" : `ENTSOG ${s}`,
+        )
+        .join(" / ")
+    : "ENTSOG nominations";
   const estimatedHint = !cur.is_estimated
     ? undefined
     : cur.estimated_from
       ? `Estimated using published allocation observations from ${cur.estimated_from}`
-      : `Estimated from ENTSOG ${provisionalText}; allocation not yet published`;
+      : `Estimated from ${provisionalText}; allocation not yet published`;
   // Storage balance needs supply and a demand estimate (temperature); older rows lack the flag.
   const supplyAvailable = cur.balance_available ?? cur.supply_available;
   // A reported Banatski Dvor withdrawal is known supply: counted in supply and balance.

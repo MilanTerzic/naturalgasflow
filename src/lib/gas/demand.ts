@@ -136,7 +136,7 @@ type ResolvedPoint = {
   available: boolean;
   sourceType: FlowSourceType;
   estimatedFrom?: string;
-  provisionalSource?: "renomination" | "nomination";
+  provisionalSource?: ProvisionalSource;
 };
 
 const FLOW_POINTS: FlowPointName[] = [
@@ -151,6 +151,10 @@ function pointPublished(row: FlowRow | undefined, key: FlowPointName) {
   // Legacy/static datasets predate point-level provenance and are treated as complete.
   return !row.published_points || row.published_points.includes(key);
 }
+
+type ProvisionalSource = "renomination" | "rbp_booked" | "nomination";
+const isProvisional = (s: string | undefined): s is ProvisionalSource =>
+  s === "renomination" || s === "rbp_booked" || s === "nomination";
 
 function pointOperationalSource(row: FlowRow | undefined, key: FlowPointName) {
   if (!row) return undefined;
@@ -239,7 +243,7 @@ export function buildBalance(args: BuildBalanceArgs): BalanceRow[] {
     if (
       directSource === "physical_flow" ||
       directSource === "allocation" ||
-      (date === todayIso && (directSource === "renomination" || directSource === "nomination"))
+      (date === todayIso && isProvisional(directSource))
     ) {
       return {
         value: clipLow(direct?.[key] ?? 0, 0),
@@ -248,10 +252,7 @@ export function buildBalance(args: BuildBalanceArgs): BalanceRow[] {
           directSource === "physical_flow" || directSource === "allocation"
             ? "actual"
             : "provisional",
-        provisionalSource:
-          directSource === "renomination" || directSource === "nomination"
-            ? directSource
-            : undefined,
+        provisionalSource: isProvisional(directSource) ? directSource : undefined,
       };
     }
 
@@ -324,7 +325,7 @@ export function buildBalance(args: BuildBalanceArgs): BalanceRow[] {
     const provisionalSources = Array.from(
       new Set(
         FLOW_POINTS.map((key) => resolved[key].provisionalSource).filter(
-          (value): value is "renomination" | "nomination" => !!value,
+          (value): value is ProvisionalSource => !!value,
         ),
       ),
     );

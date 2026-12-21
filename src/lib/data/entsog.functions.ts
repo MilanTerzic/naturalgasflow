@@ -40,6 +40,8 @@ interface PointBundle {
   actual: Map<string, DailyPick>;
   renomination: Map<string, DailyPick>;
   nomination: Map<string, DailyPick>;
+  /** Today's RBP day-ahead booking, set only when the renomination request failed. */
+  rbpToday?: number | null;
 }
 
 interface CacheEntry {
@@ -178,6 +180,7 @@ function pickForDate(
   date: string,
   today: string,
   primarySource: PrimaryOperationalSource,
+  rbpToday: number | null = null,
 ): {
   pick?: DailyPick;
   source?: FlowPointOperationalSource;
@@ -193,6 +196,19 @@ function pickForDate(
   if (date !== today) return {};
   const renomination = bundle.renomination.get(date);
   if (renomination) return { pick: renomination, source: "renomination" };
+  // Renomination request failed (Kiskundorozsma HU only): the morning nomination predates the
+  // day-ahead auction, so today's RBP day-ahead booking is the better stand-in.
+  if (rbpToday != null)
+    return {
+      pick: {
+        value_mcm: rbpToday,
+        unit: "mcm/d",
+        raw_value: rbpToday,
+        last_update: "",
+        period_type: "day",
+      },
+      source: "rbp_booked",
+    };
   const nomination = bundle.nomination.get(date);
   if (nomination) return { pick: nomination, source: "nomination" };
   return {};
@@ -216,6 +232,7 @@ function sourceRank(
 ) {
   if (source === primarySource) return 3;
   if (source === "renomination") return 2;
+  if (source === "rbp_booked") return 1.5;
   if (source === "nomination") return 1;
   return 0;
 }
@@ -250,10 +267,11 @@ async function fetchEntsogOperationalSeries({
     const perPoint = await Promise.all(
       POINT_KEYS.map(async (key) => {
         const pd = ENTSOG_POINT_DIRECTIONS[key];
+        const renominationIssues: string[] = [];
         const [actual, renomination, nomination] = await Promise.all([
           fetchPoint(pd, data.from, data.to, primaryIndicator, data.savedOnly, issues),
           includesToday
-            ? fetchPoint(pd, today, today, "Renomination", data.savedOnly, issues)
+            ? fetchPoint(pd, today, today, "Renomination", data.savedOnly, renominationIssues)
             : Promise.resolve(new Map<string, DailyPick>()),
           includesToday
             ? fetchPoint(pd, today, today, "Nomination", data.savedOnly, issues)
@@ -265,7 +283,20 @@ async function fetchEntsogOperationalSeries({
             `renomination=${renomination.size}, nomination=${nomination.size} ` +
             `(window ${data.from} → ${data.to})`,
         );
-        return [key, { actual, renomination, nomination } as PointBundle] as const;
+        issues.push(...renominationIssues);
+        // Kiskundorozsma HU: when the renomination request fails, today's RBP day-ahead
+        // booking stands in (the nomination is made before the day-ahead auction).
+        let rbpToday: number | null = null;
+        if (key === "kiskundorozsma_hu" && renominationIssues.length && !renomination.has(today)) {
+          const { rbpDayAheadBookedMcm } = await import("./rbp-bookings.functions");
+          const { RBP_KKD1 } = await import("@/lib/rbp/bookings");
+          rbpToday = await rbpDayAheadBookedMcm(RBP_KKD1, "HU→RS (flow)", today);
+          if (rbpToday != null)
+            issues.push(
+              `ENTSOG Renomination Kiskundorozsma HU ${today} unavailable; using the RBP day-ahead booking ${rbpToday.toFixed(2)} mcm/d instead of the nomination.`,
+            );
+        }
+        return [key, { actual, renomination, nomination, rbpToday } as PointBundle] as const;
       }),
     );
 
@@ -298,7 +329,7 @@ async function fetchEntsogOperationalSeries({
       };
 
       for (const [key, bundle] of perPoint) {
-        const { pick, source } = pickForDate(bundle, date, today, primarySource);
+        const { pick, source } = pickForDate(bundle, date, today, primarySource, bundle.rbpToday);
         if (!pick || !source) continue;
         row[key] = +pick.value_mcm.toFixed(4);
         pointSource[key] = source;
