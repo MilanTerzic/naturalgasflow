@@ -106,6 +106,14 @@ function minIso(a: string, b: string): string {
   return a < b ? a : b;
 }
 
+/** Per-request limit: a hung ENTSO-E call must not hold the page in "Loading". */
+const ENTSOE_CHUNK_TIMEOUT_MS = 30_000;
+/** Shorter windows return faster and fail alone; they are requested in parallel. */
+const ENTSOE_CHUNK_DAYS = 120;
+/** Finished chunks (all days before yesterday) are kept for six hours per server instance. */
+const ENTSOE_CHUNK_TTL_MS = 6 * 60 * 60 * 1000;
+const entsoeChunkCache = new Map<string, { at: number; part: ParsedGeneration }>();
+
 async function fetchEntsoeChunk(
   token: string,
   fromISO: string,
@@ -122,6 +130,7 @@ async function fetchEntsoeChunk(
   });
   const res = await fetch(`https://web-api.tp.entsoe.eu/api?${params.toString()}`, {
     headers: { accept: "application/xml" },
+    signal: AbortSignal.timeout(ENTSOE_CHUNK_TIMEOUT_MS),
   });
   const text = await res.text();
   if (!res.ok) {
@@ -147,23 +156,42 @@ export const fetchEntsoeGasGeneration = createServerFn({ method: "POST" })
     }
     try {
       const merged: ParsedGeneration = { data: {}, coverage: {} };
-      // Chunk by 1-year windows (API limit).
-      let chunkStart = data.fromISO;
-      while (chunkStart <= data.toISO) {
-        // ENTSO-E caps requests at P1Y; the chunk handler also adds +1 day to the
-        // end stamp to include the last day, so cap windows at 364 days to stay
-        // strictly inside the 1-year limit.
-        const chunkEnd = minIso(addDaysIso(chunkStart, 364), data.toISO);
-        const part = await fetchEntsoeChunk(token, chunkStart, chunkEnd);
+      const windows: Array<[string, string]> = [];
+      for (let start = data.fromISO; start <= data.toISO; ) {
+        const end = minIso(addDaysIso(start, ENTSOE_CHUNK_DAYS - 1), data.toISO);
+        windows.push([start, end]);
+        start = addDaysIso(end, 1);
+      }
+      const settled = addDaysIso(new Date().toISOString().slice(0, 10), -2);
+      const failed: string[] = [];
+      const parts = await Promise.all(
+        windows.map(async ([from, to]) => {
+          const key = `${from}|${to}`;
+          const hit = entsoeChunkCache.get(key);
+          if (hit && Date.now() - hit.at < ENTSOE_CHUNK_TTL_MS) return hit.part;
+          try {
+            const part = await fetchEntsoeChunk(token, from, to);
+            if (to <= settled) entsoeChunkCache.set(key, { at: Date.now(), part });
+            return part;
+          } catch (err) {
+            failed.push(`${from}→${to} (${err instanceof Error ? err.message : "error"})`);
+            return null;
+          }
+        }),
+      );
+      for (const part of parts) {
+        if (!part) continue;
         Object.assign(merged.data, part.data);
         Object.assign(merged.coverage, part.coverage);
-        if (chunkEnd === data.toISO) break;
-        // advance 1 day past chunkEnd
-        const next = new Date(`${chunkEnd}T00:00:00Z`);
-        next.setUTCDate(next.getUTCDate() + 1);
-        chunkStart = next.toISOString().slice(0, 10);
       }
-      return { ...merged, error: null, fetchedAt: new Date().toISOString(), source: "entsoe" };
+      // A failed window is a gap, not zero generation: say which, keep the rest.
+      const error =
+        failed.length === windows.length
+          ? `all requests failed: ${failed[0]}`
+          : failed.length
+            ? `partial: ${failed.length} of ${windows.length} windows missing (${failed.join("; ")})`
+            : null;
+      return { ...merged, error, fetchedAt: new Date().toISOString(), source: "entsoe" };
     } catch (err) {
       return {
         data: {},
