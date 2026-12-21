@@ -1,0 +1,33 @@
+{
+  "expo": {
+    "name": "Gas Dashboard",
+    "slug": "pc67867c735ce4c348aaf7270e5540dc7",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "scheme": "pc67867c735ce4c348aaf7270e5540dc7",
+    "platforms": ["ios", "android", "web"],
+    "ios": {
+      "supportsTablet": false,
+      "requireFullScreen": true,
+      "bundleIdentifier": "app.gasdashboard.fm786z"
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": [
+      "./plugins/lovable-android-min-sdk",
+      "expo-router",
+      "expo-asset",
+      "expo-status-bar",
+      "expo-web-browser",
+      "expo-image",
+      "expo-font"
+    ],
+    "android": {
+      "package": "app.gasdashboard.fm786z"
+    }
+  }
+}
