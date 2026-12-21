@@ -183,7 +183,7 @@ export function aggregateByDay(
 
 // ------------------------------------------------------------------ daily bookings by TSO
 
-export type RbpTsoGroup = "Gastrans" | "Transportgas Srbija" | "FGSZ";
+export type RbpTsoGroup = "Gastrans" | "Transportgas Srbija" | "FGSZ" | "Bulgartransgaz";
 
 export interface DailyBooking {
   /** Gas day the capacity is valid for. */
@@ -201,18 +201,81 @@ export interface DailyBooking {
 export const RBP_KKD1 = "Kiskundorozsma (HU) / Kiskundorozsma (RS)";
 
 /**
- * Offering TSO → tracker group. FGSZ ("FGSZ.TSO") counts only at KKD1: there it sells the
- * HU exit side on its own (Transportgas sells the RS entry separately). At Kiskundorozsma 2
- * FGSZ's rows mirror Gastrans' bundled auctions, so taking them too would double-count.
+ * Offering TSO → tracker group. Each side of a border is its own RBP auction (exit side sold
+ * by one TSO, entry side by the other), so both sides are tracked as separate lines:
+ * Bulgartransgaz at Kireevo and Kalotina, FGSZ at both Kiskundorozsma points. A bundled
+ * product shows the same energy on both sides; an unbundled one only on the side bought
+ * (e.g. FGSZ RS→HU exit at KKD2 bought on top of Gastrans capacity held long term).
+ * `bookingTotals` counts each point and direction once, so sides are never added up.
  */
 const tsoGroup = (name: string, point: string): RbpTsoGroup | null =>
   /gastrans/i.test(name)
     ? "Gastrans"
     : /transportgas/i.test(name)
       ? "Transportgas Srbija"
-      : /fgsz/i.test(name) && point === RBP_KKD1
+      : /fgsz/i.test(name) && (point === RBP_KKD1 || point === "Kiskundorozsma 2")
         ? "FGSZ"
-        : null;
+        : /bulgartransgaz/i.test(name) &&
+            (point.startsWith("Kireevo") || point.startsWith("Kalotina"))
+          ? "Bulgartransgaz"
+          : null;
+
+/** Which country's side of the point a TSO sells (null at the Serbian virtual point). */
+export function bookingSide(tso: RbpTsoGroup, point: string): "BG" | "RS" | "HU" | null {
+  if (point.startsWith("Serbia Virtual")) return null;
+  return tso === "Bulgartransgaz" ? "BG" : tso === "FGSZ" ? "HU" : "RS";
+}
+
+/**
+ * Tracker lines shown every day even with nothing booked: the flow direction of every Serbian
+ * RBP point, one line per side (in flow order: exit TSO first, entry TSO second).
+ * Reverse directions are added only when they were booked in the window.
+ */
+export const BOOKING_TRACKER_LINES: Array<{
+  point: string;
+  tso: RbpTsoGroup;
+  direction: string;
+}> = [
+  { point: "Kireevo (BG) / Zaychar (RS)", tso: "Bulgartransgaz", direction: "BG→RS (flow)" },
+  { point: "Kireevo (BG) / Zaychar (RS)", tso: "Gastrans", direction: "BG→RS (flow)" },
+  { point: "Kiskundorozsma 2", tso: "Gastrans", direction: "RS→HU (flow)" },
+  { point: "Kiskundorozsma 2", tso: "FGSZ", direction: "RS→HU (flow)" },
+  {
+    point: "Serbia Virtual Point Gastrans",
+    tso: "Gastrans",
+    direction: "Gastrans→Transportgas (flow)",
+  },
+  {
+    point: "Serbia Virtual Point Gastrans",
+    tso: "Transportgas Srbija",
+    direction: "Gastrans→Transportgas (flow)",
+  },
+  { point: "Kalotina (BG)/Dimitrovgrad (RS)", tso: "Bulgartransgaz", direction: "BG→RS (flow)" },
+  {
+    point: "Kalotina (BG)/Dimitrovgrad (RS)",
+    tso: "Transportgas Srbija",
+    direction: "BG→RS (flow)",
+  },
+  { point: RBP_KKD1, tso: "FGSZ", direction: "HU→RS (flow)" },
+  { point: RBP_KKD1, tso: "Transportgas Srbija", direction: "HU→RS (flow)" },
+];
+
+/**
+ * Booked capacity per gas day with each point and direction counted once: the larger of its
+ * sides. Both sides of a bundled product carry the same energy, so adding them would count
+ * the gas twice; the larger side also covers capacity bought on one side only.
+ */
+export function bookingTotals(bookings: DailyBooking[], days: string[]): number[] {
+  return days.map((d) => {
+    const perLink = new Map<string, number>();
+    for (const b of bookings) {
+      if (b.day !== d) continue;
+      const k = `${b.point}|${b.direction}`;
+      perLink.set(k, Math.max(perLink.get(k) ?? 0, b.mcm));
+    }
+    return +[...perLink.values()].reduce((s, v) => s + v, 0).toFixed(4);
+  });
+}
 
 const nameHas = (name: string, re: RegExp) => re.test(name);
 
@@ -254,7 +317,8 @@ export function rbpDirection(a: RbpAllocation): { label: string; reverse: boolea
 /**
  * Closed Day-ahead (daily) auctions with a published allocation > 0, per gas day in
  * [from, to] inclusive of listed days, grouped by TSO, point and direction. The TSO is the
- * offering TSO (Gastrans, Transportgas Srbija, and FGSZ at KKD1 only). Auctions with no published allocation are left out (not zero).
+ * offering TSO: Gastrans, Transportgas Srbija, Bulgartransgaz (Kireevo, Kalotina) and FGSZ
+ * (both Kiskundorozsma points), one line per side. Auctions with no published allocation are left out (not zero).
  */
 export function dailyBookings(allocations: RbpAllocation[], days: string[]): DailyBooking[] {
   const want = new Set(days);

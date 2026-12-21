@@ -48,7 +48,13 @@ import {
 } from "@/lib/data/entsog-regional.functions";
 import { fetchGasPrices, type HubPrices } from "@/lib/data/gas-prices.functions";
 import { fetchRbpBookings } from "@/lib/data/rbp-bookings.functions";
-import { dailyBookings as pickDailyBookings } from "@/lib/rbp/bookings";
+import {
+  BOOKING_TRACKER_LINES,
+  bookingSide,
+  bookingTotals,
+  dailyBookings as pickDailyBookings,
+  type RbpTsoGroup,
+} from "@/lib/rbp/bookings";
 import { fetchBelgradeTemperaturesWithBrowserFallback } from "@/lib/data/temperatures-browser";
 import {
   BIH_FROM_TEMPERATURE,
@@ -1211,7 +1217,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       <Section
         shot="bookings"
         title="Daily bookings tracker"
-        subtitle="RBP day-ahead · Gastrans, Transportgas Srbija, FGSZ (KKD1) · mcm/d"
+        subtitle="RBP day-ahead · Kireevo, Kiskundorozsma 2, Serbia VP, Kalotina, Kiskundorozsma 1 · both sides · mcm/d"
       >
         <DailyBookingsTable
           bookings={dailyBk}
@@ -2026,8 +2032,9 @@ function CapacityTable({
 
 /** Order rows by point, flow before reverse, so the same line is always in the same place. */
 const BOOKING_POINT_ORDER = ["Kireevo", "Kiskundorozsma 2", "Kalotina", "Kiskundorozsma 1"];
-// KKD1 can carry an FGSZ (HU exit) and a Transportgas (RS entry) row; FGSZ first.
-const BOOKING_TSO_ORDER = ["Gastrans", "FGSZ", "Transportgas Srbija"];
+// Sides in flow order within a point: BG exit before Gastrans/Transportgas entry, Gastrans
+// exit before FGSZ entry at KKD2, FGSZ exit before Transportgas entry at KKD1.
+const BOOKING_TSO_ORDER = ["Bulgartransgaz", "Gastrans", "FGSZ", "Transportgas Srbija"];
 
 function DailyBookingsTable({
   bookings,
@@ -2043,14 +2050,34 @@ function DailyBookingsTable({
   unavailable: boolean;
 }) {
   if (unavailable) return null;
-  type Line = { key: string; tso: string; point: string; direction: string; reverse: boolean };
+  type Line = {
+    key: string;
+    tso: string;
+    side: string | null;
+    point: string;
+    direction: string;
+    reverse: boolean;
+  };
   const lines = new Map<string, Line>();
+  // Every point's flow direction, both sides, is listed even when nothing was booked.
+  for (const f of BOOKING_TRACKER_LINES) {
+    const key = `${f.tso}|${f.point}|${f.direction}`;
+    lines.set(key, {
+      key,
+      tso: f.tso,
+      side: bookingSide(f.tso, f.point),
+      point: shortPoint(f.point),
+      direction: f.direction,
+      reverse: false,
+    });
+  }
   for (const b of bookings) {
     const key = `${b.tso}|${b.point}|${b.direction}`;
     if (!lines.has(key))
       lines.set(key, {
         key,
         tso: b.tso,
+        side: bookingSide(b.tso as RbpTsoGroup, b.point),
         point: shortPoint(b.point),
         direction: b.direction,
         reverse: b.reverse,
@@ -2070,20 +2097,19 @@ function DailyBookingsTable({
   const cell = new Map(bookings.map((b) => [`${b.tso}|${b.point}|${b.direction}|${b.day}`, b.mcm]));
   const value = (l: Line, d: string) => cell.get(`${l.key}|${d}`) ?? null;
   const max = Math.max(0.01, ...bookings.map((b) => b.mcm));
-  const totals = days.map((d) =>
-    bookings.filter((b) => b.day === d).reduce((sum, b) => sum + b.mcm, 0),
-  );
+  const totals = bookingTotals(bookings, days);
   return (
     <div className="mt-4">
       <div className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-        Daily bookings tracker (RBP day-ahead) · Gastrans, Transportgas Srbija, FGSZ (KKD1) · mcm/d
+        Daily bookings tracker (RBP day-ahead) · Serbian points, both sides · mcm/d
       </div>
-      {rows.length === 0 ? (
+      {bookings.length === 0 && (
         <p className="mt-1 text-[12px] text-muted-foreground">
           No daily booking on RBP in the last {days.length - 1} days or for {shortDay(deliveryDay)}{" "}
           (flow or reverse).
         </p>
-      ) : (
+      )}
+      {rows.length > 0 && (
         <table className="mt-1 w-full table-fixed text-[12px]">
           <thead className="text-[10px] tracking-wide text-muted-foreground uppercase">
             <tr>
@@ -2107,7 +2133,10 @@ function DailyBookingsTable({
                   <span style={{ color: l.reverse ? "#c77dff" : "#1e8fff" }}>
                     {l.direction.replace(" (flow)", "").replace(" (reverse)", " ↩")}
                   </span>
-                  <div className="text-[10px] text-muted-foreground">{l.tso}</div>
+                  <div className="text-[10px] text-muted-foreground">
+                    {l.tso}
+                    {l.side ? ` · ${l.side} side` : ""}
+                  </div>
                 </td>
                 {days.map((d) => {
                   const v = value(l, d);
@@ -2131,7 +2160,12 @@ function DailyBookingsTable({
               </tr>
             ))}
             <tr className="border-t font-semibold">
-              <td className="py-1.5">Total booked</td>
+              <td className="py-1.5 leading-tight">
+                Total booked
+                <div className="text-[10px] font-normal text-muted-foreground">
+                  each point once, larger side
+                </div>
+              </td>
               {totals.map((t, i) => (
                 <td key={days[i]} className="px-0.5 py-1.5 text-right">
                   {t > 0 ? n2(t) : "·"}
@@ -2143,10 +2177,13 @@ function DailyBookingsTable({
       )}
       <p className="mt-1 text-[11px] text-muted-foreground">
         Blue = flow direction, purple ↩ = reverse. Column fill height is the booked volume on one
-        common scale; · = no daily booking. Closed day-ahead auctions with a published allocation;
-        within-day auctions and long-term contracts outside RBP are not included. FGSZ is shown at
-        KKD1 only (HU exit side); at Kiskundorozsma 2 its auctions are bundled with Gastrans. The
-        newsletter is sent once all D+1 day-ahead results are final.
+        common scale; · = no daily booking. Each border has two sides sold in separate RBP auctions
+        (BG side by Bulgartransgaz, HU side by FGSZ, RS side by Gastrans or Transportgas Srbija): a
+        bundled product shows the same volume on both, capacity bought on one side only shows on
+        that side. The total counts each point and direction once (the larger side). Closed
+        day-ahead auctions with a published allocation; within-day auctions and long-term contracts
+        outside RBP are not included. The newsletter is sent once all D+1 day-ahead results are
+        final.
       </p>
     </div>
   );
