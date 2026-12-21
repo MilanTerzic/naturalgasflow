@@ -3,6 +3,8 @@
 // within-day auctions are left out (hundreds per day, negligible volumes).
 import { createServerFn } from "@tanstack/react-start";
 import {
+  productReserves,
+  type ProductReserve,
   auctionDayResults,
   type AuctionDayResult,
   aggregatePointByDay,
@@ -250,5 +252,58 @@ export const fetchRbpAuctionDay = createServerFn({ method: "POST" })
       warnings,
     };
     if (!warnings.length) auctionDayCache.set(data.day, { at: Date.now(), res });
+    return res;
+  });
+
+const reserveCache = new Map<string, { at: number; res: RbpProductReservesResponse }>();
+
+export interface RbpProductReservesResponse {
+  product: "Monthly" | "Quarterly";
+  from: string;
+  reserves: ProductReserve[];
+  warnings: string[];
+}
+
+/** Reserve prices of one forward product (Monthly or Quarterly starting `from`) at the Serbian points. */
+export const fetchRbpProductReserves = createServerFn({ method: "POST" })
+  .inputValidator((d: { product: "Monthly" | "Quarterly"; from: string }) => d)
+  .handler(async ({ data }): Promise<RbpProductReservesResponse> => {
+    const key = `${data.product}|${data.from}`;
+    const hit = reserveCache.get(key);
+    if (hit && Date.now() - hit.at < 6 * 60 * 60 * 1000) return hit.res;
+    const warnings: string[] = [];
+    const rows: RbpApiRow[] = [];
+    await Promise.all(
+      RBP_SERBIAN_POINTS.map(async (p) => {
+        try {
+          const got = await fetchAll([
+            { property: "NetworkPointName", comparison: "eq", value: p.name },
+            { property: "ProductType", comparison: "eq", value: data.product },
+            {
+              property: "CapacityValidFromUTC",
+              comparison: "gt",
+              value: `${shiftDay(data.from, -1)}T00:00:00`,
+            },
+            {
+              property: "CapacityValidFromUTC",
+              comparison: "lt",
+              value: `${shiftDay(data.from, 1)}T00:00:00`,
+            },
+          ]);
+          rows.push(...got.filter((r) => r.networkPointName === p.name));
+        } catch (err) {
+          warnings.push(
+            `RBP ${p.name} ${data.product}: ${err instanceof Error ? err.message : "unavailable"}`,
+          );
+        }
+      }),
+    );
+    const res = {
+      product: data.product,
+      from: data.from,
+      reserves: productReserves(rows, data.product, data.from),
+      warnings,
+    };
+    if (!warnings.length) reserveCache.set(key, { at: Date.now(), res });
     return res;
   });

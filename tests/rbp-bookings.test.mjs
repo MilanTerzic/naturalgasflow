@@ -292,3 +292,57 @@ test("monthly auction day: results per point, direction and side; nothing on oth
   assert.equal(gt.premiumPct, null);
   assert.deepEqual(auctionDayResults(rows, "2026-12-22"), []);
 });
+
+import { productReserves } from "../src/lib/rbp/bookings.ts";
+
+test("product reserves: per point, side and direction; cancelled rows ignored", () => {
+  const row = (o) => ({
+    productType: "Monthly",
+    status: "Closed",
+    capacityValidFromUTC: "2027-01-01T05:00:00",
+    capacityValidToUTC: "2027-02-01T05:00:00",
+    networkPointName: "Serbia Virtual Point Gastrans",
+    exitTSOName: "Gastrans d.o.o. Novi Sad",
+    entryTSOName: "Transportgas Srbija doo",
+    offeredCapacity: 1,
+    ...o,
+  });
+  const res = productReserves(
+    [
+      row({
+        auctionCode: "1",
+        offeringTSO: "Transportgas Srbija doo",
+        reservePriceEntryTSO: 2.2184,
+        currencyEntryTSO: "RSD",
+        reservePriceUnitEntryTSO: "kWh/d/month",
+        reservePriceUnitExitTSO: "kWh/d/month",
+      }),
+      row({
+        auctionCode: "2",
+        offeringTSO: "Gastrans d.o.o. Novi Sad",
+        reservePriceExitTSO: 0.48,
+        currencyExitTSO: "EUR",
+        reservePriceEurMWh: 0.645,
+        reservePriceUnitExitTSO: "kWh/h/month",
+        reservePriceUnitEntryTSO: "kWh/h/month",
+      }),
+      row({
+        auctionCode: "3",
+        offeringTSO: "Gastrans d.o.o. Novi Sad",
+        status: "Cancelled",
+        reservePriceExitTSO: 9,
+        reservePriceUnitExitTSO: "kWh/h/month",
+        reservePriceUnitEntryTSO: "kWh/h/month",
+      }),
+    ],
+    "Monthly",
+    "2027-01-01",
+  );
+  assert.equal(res.length, 2);
+  const tg = res.find((r) => r.side === "Transportgas Srbija");
+  assert.deepEqual(
+    [tg.native, tg.currency, tg.direction],
+    [2.2184, "RSD", "Gastrans→Transportgas (flow)"],
+  );
+  assert.equal(res.find((r) => r.side === "Gastrans").rbpEurMwh, 0.645);
+});

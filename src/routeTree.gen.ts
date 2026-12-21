@@ -20,6 +20,7 @@ import { Route as DashCapacityRouteImport } from './routes/_dash.capacity'
 import { Route as DashFlowsRouteImport } from './routes/_dash.flows'
 import { Route as DashHealthRouteImport } from './routes/_dash.health'
 import { Route as DashModelRouteImport } from './routes/_dash.model'
+import { Route as DashOriginationRouteImport } from './routes/_dash.origination'
 import { Route as DashOutlookRouteImport } from './routes/_dash.outlook'
 import { Route as DashRegionRouteImport } from './routes/_dash.region'
 import { Route as DashSrbijagasRouteImport } from './routes/_dash.srbijagas'
@@ -80,6 +81,11 @@ const DashModelRoute = DashModelRouteImport.update({
   path: '/model',
   getParentRoute: () => DashRoute,
 } as any)
+const DashOriginationRoute = DashOriginationRouteImport.update({
+  id: '/origination',
+  path: '/origination',
+  getParentRoute: () => DashRoute,
+} as any)
 const DashOutlookRoute = DashOutlookRouteImport.update({
   id: '/outlook',
   path: '/outlook',
@@ -117,6 +123,7 @@ export interface FileRoutesByFullPath {
   '/flows': typeof DashFlowsRoute
   '/health': typeof DashHealthRoute
   '/model': typeof DashModelRoute
+  '/origination': typeof DashOriginationRoute
   '/outlook': typeof DashOutlookRoute
   '/region': typeof DashRegionRoute
   '/srbijagas': typeof DashSrbijagasRoute
@@ -134,6 +141,7 @@ export interface FileRoutesByTo {
   '/flows': typeof DashFlowsRoute
   '/health': typeof DashHealthRoute
   '/model': typeof DashModelRoute
+  '/origination': typeof DashOriginationRoute
   '/outlook': typeof DashOutlookRoute
   '/region': typeof DashRegionRoute
   '/srbijagas': typeof DashSrbijagasRoute
@@ -153,6 +161,7 @@ export interface FileRoutesById {
   '/_dash/flows': typeof DashFlowsRoute
   '/_dash/health': typeof DashHealthRoute
   '/_dash/model': typeof DashModelRoute
+  '/_dash/origination': typeof DashOriginationRoute
   '/_dash/outlook': typeof DashOutlookRoute
   '/_dash/region': typeof DashRegionRoute
   '/_dash/srbijagas': typeof DashSrbijagasRoute
@@ -172,6 +181,7 @@ export interface FileRouteTypes {
     | '/flows'
     | '/health'
     | '/model'
+    | '/origination'
     | '/outlook'
     | '/region'
     | '/srbijagas'
@@ -189,6 +199,7 @@ export interface FileRouteTypes {
     | '/flows'
     | '/health'
     | '/model'
+    | '/origination'
     | '/outlook'
     | '/region'
     | '/srbijagas'
@@ -207,6 +218,7 @@ export interface FileRouteTypes {
     | '/_dash/flows'
     | '/_dash/health'
     | '/_dash/model'
+    | '/_dash/origination'
     | '/_dash/outlook'
     | '/_dash/region'
     | '/_dash/srbijagas'
@@ -301,6 +313,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashModelRouteImport
       parentRoute: typeof DashRoute
     }
+    '/_dash/origination': {
+      id: '/_dash/origination'
+      path: '/origination'
+      fullPath: '/origination'
+      preLoaderRoute: typeof DashOriginationRouteImport
+      parentRoute: typeof DashRoute
+    }
     '/_dash/outlook': {
       id: '/_dash/outlook'
       path: '/outlook'
@@ -347,6 +366,7 @@ interface DashRouteChildren {
   DashFlowsRoute: typeof DashFlowsRoute
   DashHealthRoute: typeof DashHealthRoute
   DashModelRoute: typeof DashModelRoute
+  DashOriginationRoute: typeof DashOriginationRoute
   DashOutlookRoute: typeof DashOutlookRoute
   DashRegionRoute: typeof DashRegionRoute
   DashSrbijagasRoute: typeof DashSrbijagasRoute
@@ -361,6 +381,7 @@ const DashRouteChildren: DashRouteChildren = {
   DashFlowsRoute: DashFlowsRoute,
   DashHealthRoute: DashHealthRoute,
   DashModelRoute: DashModelRoute,
+  DashOriginationRoute: DashOriginationRoute,
   DashOutlookRoute: DashOutlookRoute,
   DashRegionRoute: DashRegionRoute,
   DashSrbijagasRoute: DashSrbijagasRoute,

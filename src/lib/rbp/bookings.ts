@@ -70,6 +70,8 @@ export interface RbpApiRow {
   closedTimeUTC?: string;
   /** RBP product name, e.g. "2026/2027 JAN". */
   instrument?: string;
+  currencyExitTSO?: string;
+  currencyEntryTSO?: string;
 }
 
 export interface RbpAllocation {
@@ -543,4 +545,58 @@ export function auctionDayResults(
     allocatedMcm: +r.allocatedMcm.toFixed(4),
     premiumPct: _res > 0 ? +((_clr / _res - 1) * 100).toFixed(1) : null,
   }));
+}
+
+// ------------------------------------------------------------------ product reserve prices
+
+export interface ProductReserve {
+  point: string;
+  side: RbpTsoGroup;
+  direction: string;
+  /** Native reserve price and its unit/currency, as the offering TSO states it. */
+  native: number;
+  unit: string;
+  currency: string;
+  /** RBP's own €/MWh conversion, when it gives one. */
+  rbpEurMwh: number | null;
+  instrument: string;
+}
+
+/**
+ * Reserve price of one product (e.g. Monthly from 2027-01-01) per point, side and direction,
+ * from RBP auction rows (any status but cancelled). The TSO's own side is the one it prices.
+ */
+export function productReserves(
+  rows: RbpApiRow[],
+  product: RbpProduct,
+  from: string,
+): ProductReserve[] {
+  const out = new Map<string, ProductReserve>();
+  for (const r of rows) {
+    if (r.productType !== product || gasDay(r.capacityValidFromUTC) !== from) continue;
+    if (/cancel/i.test(r.status ?? "")) continue;
+    const a = parseRbpRow({ ...r, unitsAllocated: r.unitsAllocated ?? 0 });
+    if (!a) continue;
+    const side = tsoGroup(a.offeringTso, a.point);
+    if (!side) continue;
+    const dir = rbpDirection(a);
+    if (!dir) continue;
+    const exitSide = r.reservePriceExitTSO != null;
+    const native = (exitSide ? r.reservePriceExitTSO : r.reservePriceEntryTSO) ?? null;
+    if (native == null || !(native > 0)) continue;
+    const direction = `${dir.label} (${dir.reverse ? "reverse" : "flow"})`;
+    const key = `${a.point}|${side}|${direction}`;
+    if (out.has(key)) continue;
+    out.set(key, {
+      point: a.point,
+      side,
+      direction,
+      native,
+      unit: (exitSide ? r.reservePriceUnitExitTSO : r.reservePriceUnitEntryTSO) ?? "",
+      currency: ((exitSide ? r.currencyExitTSO : r.currencyEntryTSO) ?? "").toUpperCase(),
+      rbpEurMwh: typeof r.reservePriceEurMWh === "number" ? r.reservePriceEurMWh : null,
+      instrument: r.instrument ?? "",
+    });
+  }
+  return [...out.values()];
 }

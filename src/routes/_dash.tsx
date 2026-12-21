@@ -33,6 +33,7 @@ const TABS = [
   { to: "/srbijagas", label: "Srbijagas Full Supply" },
   { to: "/storage", label: "Gas Storage" },
   { to: "/arbitrage", label: "HU ↔ BG Arbitrage" },
+  { to: "/origination", label: "Origination pricing" },
   { to: "/model", label: "Model & Assumptions" },
   { to: "/health", label: "Data health" },
   { to: "/academy", label: "Gas Academy" },
