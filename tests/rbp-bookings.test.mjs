@@ -198,3 +198,41 @@ test("D+1 day-ahead results are final only when yesterday's auction set is all c
     false,
   );
 });
+
+import { aggregatePointByDay } from "../src/lib/rbp/bookings.ts";
+
+test("capacity table: both sides of a border count once (larger side), directions add up", () => {
+  const m = (o) => ({
+    auctionCode: o.c,
+    point: "Kireevo (BG) / Zaychar (RS)",
+    product: "Monthly",
+    status: "Closed",
+    from: "2026-12-01",
+    to: "2027-01-01",
+    exitTso: "Bulgartransgaz EAD",
+    entryTso: "Gastrans d.o.o. Novi Sad",
+    unit: "kWh/d",
+    offeredMcm: 10,
+    ...o,
+  });
+  const { days } = aggregatePointByDay(
+    [
+      m({ c: "g", offeringTso: "Gastrans d.o.o. Novi Sad", allocatedMcm: 2.281 }),
+      m({ c: "b", offeringTso: "BULGARTRANSGAZ EAD", allocatedMcm: 2.766 }),
+      m({
+        c: "r",
+        offeringTso: "Gastrans d.o.o. Novi Sad",
+        exitTso: "Gastrans d.o.o. Novi Sad",
+        entryTso: "Bulgartransgaz EAD",
+        product: "Day ahead",
+        from: "2026-12-21",
+        to: "2026-12-22",
+        allocatedMcm: 0.01,
+      }),
+    ],
+    "2026-12-21",
+    "2026-12-22",
+  );
+  assert.equal(days[0].byProduct.Monthly, 2.766);
+  assert.equal(days[0].total, 2.776);
+});

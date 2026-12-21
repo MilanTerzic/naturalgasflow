@@ -22,10 +22,10 @@ export interface RbpPoint {
 export const RBP_SERBIAN_POINTS: RbpPoint[] = [
   {
     name: "Kireevo (BG) / Zaychar (RS)",
-    label: "Kireevo / Zaychar (Gastrans)",
+    label: "Kireevo / Zaychar",
     corridor: "bg_rs_kz",
   },
-  { name: "Kiskundorozsma 2", label: "Kiskundorozsma 2 / Horgoš (Gastrans)", corridor: "rs_hu_2" },
+  { name: "Kiskundorozsma 2", label: "Kiskundorozsma 2 / Horgoš", corridor: "rs_hu_2" },
   {
     name: "Serbia Virtual Point Gastrans",
     label: "Serbia VP Gastrans ↔ Transportgas",
@@ -33,12 +33,12 @@ export const RBP_SERBIAN_POINTS: RbpPoint[] = [
   },
   {
     name: "Kalotina (BG)/Dimitrovgrad (RS)",
-    label: "Kalotina / Dimitrovgrad (Transportgas)",
+    label: "Kalotina / Dimitrovgrad",
     corridor: "bg_rs_kal",
   },
   {
     name: "Kiskundorozsma (HU) / Kiskundorozsma (RS)",
-    label: "Kiskundorozsma HU→RS (Transportgas)",
+    label: "Kiskundorozsma 1 (HU / RS)",
     corridor: "hu_rs_1",
   },
   { name: "IP Loznica", label: "Loznica / Zvornik RS→BA (Transportgas)", corridor: "rs_ba_zv" },
@@ -399,4 +399,47 @@ export function dayAheadStatus(rows: RbpApiRow[], day: string): DayAheadStatus {
     else pending++;
   }
   return { day, done, pending, expected, final: done > 0 && pending === 0 && done >= expected };
+}
+
+// ------------------------------------------------------------------ per-point totals, sides once
+
+/**
+ * Like `aggregateByDay`, but each side of a border is counted once. RBP sells the exit and
+ * entry sides in separate auctions (Bulgartransgaz / Gastrans at Kireevo, Gastrans / FGSZ at
+ * KKD2, Bulgartransgaz / Transportgas at Kalotina, FGSZ / Transportgas at KKD1, Gastrans /
+ * Transportgas at the virtual point), and a bundled product appears on both. Per gas day and
+ * direction the side with the larger total is taken, with its product split; directions are
+ * then added.
+ */
+export function aggregatePointByDay(
+  allocations: RbpAllocation[],
+  from: string,
+  to: string,
+): { days: RbpDay[]; unpublished: number } {
+  const groups = new Map<string, Map<string, RbpAllocation[]>>(); // direction → side → allocations
+  let unpublished = 0;
+  for (const a of allocations) {
+    if (a.allocatedMcm == null) {
+      unpublished++;
+      continue;
+    }
+    const dir = rbpDirection(a)?.label ?? "n/a";
+    const side = tsoGroup(a.offeringTso, a.point) ?? (a.offeringTso || "unknown");
+    const bySide = groups.get(dir) ?? new Map<string, RbpAllocation[]>();
+    bySide.set(side, [...(bySide.get(side) ?? []), a]);
+    groups.set(dir, bySide);
+  }
+  const days = aggregateByDay([], from, to).days;
+  for (const bySide of groups.values()) {
+    const sides = [...bySide.values()].map((list) => aggregateByDay(list, from, to).days);
+    days.forEach((day, i) => {
+      let best: RbpDay | null = null;
+      for (const s of sides) if (!best || s[i].total > best.total) best = s[i];
+      if (!best || best.total <= 0) return;
+      for (const [k, v] of Object.entries(best.byProduct) as [RbpProduct, number][])
+        day.byProduct[k] = +((day.byProduct[k] ?? 0) + v).toFixed(4);
+      day.total = +(day.total + best.total).toFixed(4);
+    });
+  }
+  return { days, unpublished };
 }

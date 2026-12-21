@@ -43,6 +43,12 @@ const COLUMNS = {
 const isWithinDay = (s: string) => /within|intra|\bwd\b|\bid\b|hgsiwd/i.test(s);
 const isDayAhead = (s: string) => /day.?ahead|\bda\b|d\s*\+\s*[1-3]|next.?day/i.test(s);
 
+/** Trading series code "GRGD261219" → delivery gas day 2026-12-19 (GD = gas day product). */
+export function seriesDelivery(series: string): string | null {
+  const m = /GRGD(\d{2})(\d{2})(\d{2})\b/i.exec(series.trim());
+  return m ? `20${m[1]}-${m[2]}-${m[3]}` : null;
+}
+
 export interface HenexParse {
   status: ObservationStatus;
   message?: string;
@@ -50,12 +56,16 @@ export interface HenexParse {
   diagnostics: Record<string, unknown>;
 }
 
-/** Parses the DOL_NGAS sheet of one Daily Official List. */
+/** Parses the results sheet (DOL_NGAS, now NGAS_Results) of one Daily Official List. */
 export function parseHenexDol(
   sheets: Record<string, string[][]>,
   ctx: { tradingDate: string; sourceUrl: string; fetchedAt: string; version: string },
 ): HenexParse {
-  const sheetName = Object.keys(sheets).find((n) => /^dol[_ ]?ngas$/i.test(n.trim()));
+  // The results sheet was "DOL_NGAS"; from December 2026 HEnEx names it "NGAS_Results"
+  // (same columns). Either name is accepted; the column check below still guards the layout.
+  const sheetName = Object.keys(sheets).find((n) =>
+    /^(dol[_ ]?ngas|ngas[_ ]?results)$/i.test(n.trim()),
+  );
   if (!sheetName)
     return {
       status: "PARSE_ERROR",
@@ -97,7 +107,10 @@ export function parseHenexDol(
     const rawTd = cell(row, "tradeDate");
     const td = findDate(rawTd) ?? excelSerialToIso(Number(rawTd)) ?? ctx.tradingDate;
     if (td !== ctx.tradingDate) continue;
-    const delivery = findDate(cell(row, "contract")) ?? findDate(cell(row, "series"));
+    const delivery =
+      findDate(cell(row, "contract")) ??
+      findDate(cell(row, "series")) ??
+      seriesDelivery(cell(row, "series"));
 
     const hgsida = parsePrice(cell(row, "hgsida"));
     if (validEurPrice(hgsida) && !isWithinDay(label)) {

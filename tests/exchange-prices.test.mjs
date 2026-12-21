@@ -605,3 +605,87 @@ test("HEnEx listing: file name and get_file link in either order, single quotes,
   assert.equal(m.get("2026-11-23").version, 2);
   assert.match(m.get("2026-11-23").url, /uuid=6a90&groupId=20126$/);
 });
+
+test("HEnEx: December 2026 layout (sheet NGAS_Results, delivery in the series code)", () => {
+  const sheets = {
+    NGAS_Results: [
+      [
+        "Trading Date",
+        "Trading Series\n",
+        "Contract",
+        "Start Price",
+        "Max Price",
+        "Min Price",
+        "Last Price",
+        "Closing Price",
+        "Previous Closing Price",
+        "Number of Orders",
+        "Number of Trades",
+        "Traded Quanity (No of Contracts)",
+        "Traded Volume (MWh)",
+        "VWAP ",
+        "Traded Volume Pre Agreed (MWh)",
+        "VWAP MWh Pre Agreed",
+        "HGSIDA",
+        "HGSIWD",
+        "HGMBI",
+        "HGMSI",
+      ],
+      [
+        "18/12/2026",
+        "GRGD261218",
+        "WD",
+        "77.48",
+        "84",
+        "78",
+        "84",
+        "83",
+        "77.48",
+        "45",
+        "17",
+        "6750",
+        "6750",
+        "81.59",
+        "",
+        "",
+        "",
+        "81.59",
+        "86.04",
+        "70.4",
+      ],
+      [
+        "18/12/2026",
+        "GRGD261219",
+        "DA",
+        "79.54",
+        "79",
+        "78",
+        "78",
+        "78",
+        "79.54",
+        "29",
+        "11",
+        "7200",
+        "7200",
+        "78.14",
+        "",
+        "",
+        "78.14",
+        "",
+        "",
+        "",
+      ],
+    ],
+    Auctions_Details: [["Trading Date"]],
+    Announcements: [["Trading Date"]],
+  };
+  const r = parseHenexDol(sheets, { tradingDate: "2026-12-18", ...ctx, version: "v01" });
+  assert.equal(r.status, "OK");
+  const idx = r.observations.find((o) => o.metric === "HGSIDA");
+  assert.equal(idx.priceEurMwh, 78.14);
+  assert.equal(idx.deliveryDate, "2026-12-19");
+  assert.ok(
+    !r.observations.some((o) => o.priceEurMwh === 81.59),
+    "within-day values must not appear",
+  );
+});

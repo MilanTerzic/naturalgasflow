@@ -3,7 +3,7 @@
 // within-day auctions are left out (hundreds per day, negligible volumes).
 import { createServerFn } from "@tanstack/react-start";
 import {
-  aggregateByDay,
+  aggregatePointByDay,
   dayAheadStatus,
   parseRbpRow,
   RBP_PRODUCTS,
@@ -141,7 +141,7 @@ export const fetchRbpBookings = createServerFn({ method: "POST" })
         const unique = parsed.filter((a) =>
           seen.has(a.auctionCode) ? false : (seen.add(a.auctionCode), true),
         );
-        const { days, unpublished } = aggregateByDay(unique, data.from, data.to);
+        const { days, unpublished } = aggregatePointByDay(unique, data.from, data.to);
         return {
           ...p,
           days,

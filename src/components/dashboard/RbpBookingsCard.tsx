@@ -77,14 +77,14 @@ export function RbpBookingsCard({
     <div className="space-y-3 rounded-md border bg-card p-3 shadow-sm">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
-          <h3 className="text-sm font-semibold">
-            Booked via RBP auctions — Gastrans &amp; Transportgas
-          </h3>
+          <h3 className="text-sm font-semibold">Booked via RBP auctions — Serbian border points</h3>
           <p className="text-xs text-muted-foreground">
             Allocated capacity of closed RBP auctions in force on each gas day (yearly, quarterly,
             monthly, day-ahead; within-day left out), mcm/d. Long-term contracts signed outside RBP
-            are not included, so this is not the full booked capacity. Units converted from RBP
-            (Gastrans kWh/h, Transportgas kWh/d) at 10.55 GWh/mcm.
+            are not included, so this is not the full booked capacity. Exit and entry sides of a
+            border are sold in separate auctions and a bundled product shows on both, so each point
+            and direction counts its larger side once. Units converted from RBP (kWh/h or kWh/d, as
+            each TSO states) at 10.55 GWh/mcm.
           </p>
         </div>
         <span className="text-xs text-muted-foreground">
