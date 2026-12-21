@@ -61,6 +61,15 @@ export interface RbpApiRow {
   offeringTSO?: string;
   allocatedClearingUnitPriceExitTso?: number | null;
   allocatedClearingUnitPriceEntryTso?: number | null;
+  reservePriceExitTSO?: number | null;
+  reservePriceEntryTSO?: number | null;
+  /** Reserve price converted by RBP, €/MWh (missing for some TSOs). */
+  reservePriceEurMWh?: number | null;
+  /** When bidding opened / closed, UTC. */
+  openingTimeUTC?: string;
+  closedTimeUTC?: string;
+  /** RBP product name, e.g. "2026/2027 JAN". */
+  instrument?: string;
 }
 
 export interface RbpAllocation {
@@ -307,6 +316,10 @@ export function rbpDirection(a: RbpAllocation): { label: string; reverse: boolea
     if (bg(ex) && tg(en)) return { label: "BG→RS", reverse: false };
     if (tg(ex) && bg(en)) return { label: "RS→BG", reverse: true };
   }
+  if (a.point === "IP Loznica") {
+    if (tg(ex)) return { label: "RS→BA", reverse: false };
+    if (tg(en)) return { label: "BA→RS", reverse: true };
+  }
   if (a.point === "Serbia Virtual Point Gastrans") {
     if (gt(ex) && tg(en)) return { label: "Gastrans→Transportgas", reverse: false };
     if (tg(ex) && gt(en)) return { label: "Transportgas→Gastrans", reverse: true };
@@ -442,4 +455,92 @@ export function aggregatePointByDay(
     });
   }
   return { days, unpublished };
+}
+
+// ------------------------------------------------------------------ auction-day results
+
+export interface AuctionDayResult {
+  point: string;
+  tso: RbpTsoGroup;
+  /** Country side the TSO sells; null at the virtual point. */
+  side: "BG" | "RS" | "HU" | null;
+  direction: string;
+  reverse: boolean;
+  /** RBP product name, e.g. "2026/2027 JAN". */
+  instrument: string;
+  offeredMcm: number;
+  /** 0 when the auction closed with nothing allocated (RBP leaves the field out). */
+  allocatedMcm: number;
+  /** Reserve price in €/MWh as RBP converts it; null where RBP gives none. */
+  reserveEurMwh: number | null;
+  /** Clearing price over reserve, %; null when nothing was allocated. */
+  premiumPct: number | null;
+}
+
+/**
+ * Results of the auctions of one product (normally Monthly) that ran on `day` (bidding opened
+ * that UTC day), one line per point, direction and offering TSO (side). Only closed auctions.
+ * Offered and allocated are summed over the TSO's auctions on that line; the premium is the
+ * clearing price over the reserve price in the TSO's own currency and unit.
+ */
+export function auctionDayResults(
+  rows: RbpApiRow[],
+  day: string,
+  product: RbpProduct = "Monthly",
+): AuctionDayResult[] {
+  const map = new Map<string, AuctionDayResult & { _clr: number; _res: number }>();
+  const seen = new Set<string>();
+  for (const r of rows) {
+    if (r.productType !== product) continue;
+    if ((r.openingTimeUTC ?? "").slice(0, 10) !== day) continue;
+    if (!/closed|finished|allocated/i.test(r.status ?? "")) continue;
+    const key0 = `${r.auctionCode}|${r.offeringTSO}`;
+    if (seen.has(key0)) continue;
+    seen.add(key0);
+    const a = parseRbpRow({ ...r, unitsAllocated: r.unitsAllocated ?? 0 });
+    if (!a) continue;
+    const tso = tsoGroup(a.offeringTso, a.point);
+    if (!tso && a.point !== "IP Loznica") continue;
+    const group = tso ?? "Transportgas Srbija";
+    const dir = rbpDirection(a);
+    const direction = dir ? `${dir.label} (${dir.reverse ? "reverse" : "flow"})` : "direction n/a";
+    const key = `${a.point}|${direction}|${group}`;
+    const cur = map.get(key) ?? {
+      point: a.point,
+      tso: group,
+      side: bookingSide(group, a.point),
+      direction,
+      reverse: dir?.reverse ?? false,
+      instrument: r.instrument ?? "",
+      offeredMcm: 0,
+      allocatedMcm: 0,
+      reserveEurMwh: null,
+      premiumPct: null,
+      _clr: 0,
+      _res: 0,
+    };
+    cur.offeredMcm += a.offeredMcm ?? 0;
+    cur.allocatedMcm += a.allocatedMcm ?? 0;
+    if (cur.reserveEurMwh == null && typeof r.reservePriceEurMWh === "number")
+      cur.reserveEurMwh = r.reservePriceEurMWh;
+    const clearing = r.allocatedClearingUnitPriceExitTso ?? r.allocatedClearingUnitPriceEntryTso;
+    const reserve = r.reservePriceExitTSO ?? r.reservePriceEntryTSO;
+    if (
+      (a.allocatedMcm ?? 0) > 0 &&
+      typeof clearing === "number" &&
+      typeof reserve === "number" &&
+      reserve > 0
+    ) {
+      // Volume-weighted over the line's allocated auctions.
+      cur._clr += (clearing / reserve) * (a.allocatedMcm as number);
+      cur._res += a.allocatedMcm as number;
+    }
+    map.set(key, cur);
+  }
+  return [...map.values()].map(({ _clr, _res, ...r }) => ({
+    ...r,
+    offeredMcm: +r.offeredMcm.toFixed(4),
+    allocatedMcm: +r.allocatedMcm.toFixed(4),
+    premiumPct: _res > 0 ? +((_clr / _res - 1) * 100).toFixed(1) : null,
+  }));
 }
