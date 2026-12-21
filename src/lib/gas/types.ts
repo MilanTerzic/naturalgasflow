@@ -6,7 +6,13 @@ export interface TempRow {
 export type FlowPointName = "kiskundorozsma_hu" | "kireevo" | "kiskundorozsma_2" | "kalotina";
 
 export type FlowPointOperationalSource =
-  "physical_flow" | "allocation" | "renomination" | "nomination";
+  | "physical_flow"
+  | "allocation"
+  | "renomination"
+  /** Today's RBP day-ahead booking (auction held yesterday); used only at Kiskundorozsma HU
+   * when ENTSOG's renomination request fails, instead of the morning nomination. */
+  | "rbp_booked"
+  | "nomination";
 
 export interface FlowRow {
   date: string;
@@ -26,7 +32,11 @@ export interface FlowRow {
 }
 
 export type FlowSourceType =
-  "actual" | "provisional" | "historical_fallback" | "future_fallback" | "none";
+  | "actual"
+  | "provisional"
+  | "historical_fallback"
+  | "future_fallback"
+  | "none";
 
 export interface BalanceRow {
   date: string; // ISO date
@@ -35,7 +45,7 @@ export interface BalanceRow {
   is_estimated: boolean; // carried forward from a previous (or future) day when source data was missing
   estimated_from?: string; // ISO date of the source day used for carry-forward
   source_type: FlowSourceType; // why the flow values for this row were selected
-  provisional_sources?: Array<"renomination" | "nomination">;
+  provisional_sources?: Array<"renomination" | "rbp_booked" | "nomination">;
   temperature_c: number | null;
   avg_temperature_c: number | null;
   temperature_actual_c: number | null;

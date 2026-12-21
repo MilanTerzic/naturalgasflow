@@ -72,7 +72,7 @@ export function FlowTape() {
             <Link
               key={key}
               to="/region"
-              title={`${POINTS[key]}${source && source !== "allocation" ? ` · ${source} (provisional)` : ""}`}
+              title={`${POINTS[key]}${source && source !== "allocation" ? ` · ${source === "rbp_booked" ? "RBP day-ahead booking" : source} (provisional)` : ""}`}
               className="flex shrink-0 items-center gap-2 border-r px-3 transition-colors hover:bg-accent"
             >
               <span className="h-2 w-2 rounded-full" style={{ background: color }} />

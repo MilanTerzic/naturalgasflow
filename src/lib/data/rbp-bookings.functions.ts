@@ -4,6 +4,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import {
   aggregatePointByDay,
+  dailyBookings,
   dayAheadStatus,
   parseRbpRow,
   RBP_PRODUCTS,
@@ -110,6 +111,38 @@ async function fetchPoint(point: string, from: string, to: string, warnings: str
     }
   }
   return rows;
+}
+
+/**
+ * Day-ahead capacity booked on RBP for one point, flow direction and gas day (the auction is
+ * held the day before), mcm/d: the larger of the two sides, closed auctions with a published
+ * allocation only. null when nothing was booked or RBP could not be read.
+ */
+export async function rbpDayAheadBookedMcm(
+  point: string,
+  direction: string,
+  day: string,
+): Promise<number | null> {
+  try {
+    const rows = await fetchAll([
+      { property: "NetworkPointName", comparison: "eq", value: point },
+      { property: "ProductType", comparison: "eq", value: "Day ahead" },
+      { property: "CapacityValidFromUTC", comparison: "lt", value: `${shiftDay(day, 1)}T00:00:00` },
+      { property: "CapacityValidToUTC", comparison: "gt", value: `${day}T00:00:00` },
+    ]);
+    const allocs = rows
+      .filter((r) => /closed|finished|allocated/i.test(r.status ?? ""))
+      .map(parseRbpRow)
+      .filter((a): a is RbpAllocation => a !== null && a.point === point);
+    const seen = new Set<string>();
+    const unique = allocs.filter((a) =>
+      seen.has(a.auctionCode) ? false : (seen.add(a.auctionCode), true),
+    );
+    const lines = dailyBookings(unique, [day]).filter((b) => b.direction === direction);
+    return lines.length ? Math.max(...lines.map((b) => b.mcm)) : null;
+  } catch {
+    return null;
+  }
 }
 
 export const fetchRbpBookings = createServerFn({ method: "POST" })

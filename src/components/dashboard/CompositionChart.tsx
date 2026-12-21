@@ -269,7 +269,13 @@ function CompositionTooltip({
             <span className="rounded bg-blue-50 px-1.5 py-0.5 text-blue-800">
               Provisional ·{" "}
               {row.provisional_sources
-                ?.map((source) => (source === "renomination" ? "Renomination" : "Nomination"))
+                ?.map((source) =>
+                  source === "renomination"
+                    ? "Renomination"
+                    : source === "rbp_booked"
+                      ? "RBP day-ahead booking"
+                      : "Nomination",
+                )
                 .join(" + ") ?? "ENTSOG nomination"}
             </span>
           ) : row?.is_estimated ? (

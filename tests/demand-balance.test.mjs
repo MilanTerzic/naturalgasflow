@@ -187,6 +187,35 @@ test("current-day renomination fills a missing physical point before carry-forwa
   assert.equal(rows[1].imports_from_bulgaria_mcm, 2);
 });
 
+test("today's RBP day-ahead booking stands in at KKD HU when renomination failed", () => {
+  const rows = buildBalance({
+    bihFromTemperature: false,
+    dates: ["2026-12-21"],
+    todayIso: "2026-12-21",
+    flows: [
+      {
+        date: "2026-12-21",
+        kiskundorozsma_hu: 0.73,
+        kireevo: 29.3,
+        kiskundorozsma_2: 20.97,
+        kalotina: 0.11,
+        published_points: [],
+        provisional_points: ["kiskundorozsma_hu", "kireevo", "kiskundorozsma_2", "kalotina"],
+        point_source: {
+          kiskundorozsma_hu: "rbp_booked",
+          kireevo: "nomination",
+          kiskundorozsma_2: "renomination",
+          kalotina: "nomination",
+        },
+      },
+    ],
+    temps: [{ date: "2026-12-21", temperature_c: 12 }],
+  });
+  assert.equal(rows[0].supply_available, true);
+  assert.equal(rows[0].kiskundorozsma_entry_mcm, 0.73);
+  assert.ok(rows[0].provisional_sources.includes("rbp_booked"));
+});
+
 test("future nomination-style data is not treated as future physical supply", () => {
   const rows = buildBalance({
     bihFromTemperature: false, // these tests fix Bosnia as a share
