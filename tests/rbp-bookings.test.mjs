@@ -236,3 +236,59 @@ test("capacity table: both sides of a border count once (larger side), direction
   assert.equal(days[0].byProduct.Monthly, 2.766);
   assert.equal(days[0].total, 2.776);
 });
+
+import { auctionDayResults } from "../src/lib/rbp/bookings.ts";
+
+test("monthly auction day: results per point, direction and side; nothing on other days", () => {
+  const base = {
+    productType: "Monthly",
+    status: "Closed",
+    openingTimeUTC: "2026-12-21T08:00:00",
+    capacityValidFromUTC: "2027-01-01T05:00:00",
+    capacityValidToUTC: "2027-02-01T05:00:00",
+    instrument: "2026/2027 JAN",
+    networkPointName: "Kiskundorozsma 2",
+    exitTSOName: "Gastrans d.o.o. Novi Sad",
+    entryTSOName: "FGSZ Zrt.",
+    reservePriceUnitExitTSO: "kWh/h/month",
+    reservePriceUnitEntryTSO: "kWh/h/month",
+  };
+  const rows = [
+    {
+      ...base,
+      auctionCode: "1",
+      offeringTSO: "FGSZ.TSO",
+      offeredCapacity: 1116185,
+      unitsAllocated: 670000,
+      allocatedClearingUnitPriceEntryTso: 165.234828,
+      reservePriceEntryTSO: 165.234828,
+      reservePriceEurMWh: 0.603,
+    },
+    {
+      ...base,
+      auctionCode: "2",
+      offeringTSO: "Gastrans d.o.o. Novi Sad",
+      offeredCapacity: 1024023,
+      reservePriceExitTSO: 0.78,
+      reservePriceEurMWh: 1.048,
+    },
+    {
+      ...base,
+      auctionCode: "3",
+      offeringTSO: "FGSZ.TSO",
+      openingTimeUTC: "2026-11-16T08:00:00",
+      unitsAllocated: 5,
+    },
+  ];
+  const res = auctionDayResults(rows, "2026-12-21");
+  assert.equal(res.length, 2);
+  const fgsz = res.find((r) => r.tso === "FGSZ");
+  assert.equal(fgsz.direction, "RS→HU (flow)");
+  assert.equal(fgsz.side, "HU");
+  assert.equal(fgsz.allocatedMcm, +((670000 * 24) / 10.55e6).toFixed(4));
+  assert.equal(fgsz.premiumPct, 0);
+  const gt = res.find((r) => r.tso === "Gastrans");
+  assert.equal(gt.allocatedMcm, 0);
+  assert.equal(gt.premiumPct, null);
+  assert.deepEqual(auctionDayResults(rows, "2026-12-22"), []);
+});

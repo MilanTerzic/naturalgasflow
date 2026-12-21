@@ -3,6 +3,8 @@
 // within-day auctions are left out (hundreds per day, negligible volumes).
 import { createServerFn } from "@tanstack/react-start";
 import {
+  auctionDayResults,
+  type AuctionDayResult,
   aggregatePointByDay,
   dailyBookings,
   dayAheadStatus,
@@ -201,5 +203,52 @@ export const fetchRbpBookings = createServerFn({ method: "POST" })
     const waiting = !dayAhead.final && dayAhead.day <= tomorrow;
     if (closedSeen > 0)
       cache.set(key, { at: Date.now(), ttl: waiting ? TTL_PENDING_MS : TTL_MS, res });
+    return res;
+  });
+
+const auctionDayCache = new Map<string, { at: number; res: RbpAuctionDayResponse }>();
+
+export interface RbpAuctionDayResponse {
+  day: string;
+  product: "Monthly";
+  /** Empty when no such auction ran on the day (the newsletter then shows nothing). */
+  results: AuctionDayResult[];
+  warnings: string[];
+}
+
+/**
+ * Monthly auctions that ran on `day` (CAM calendar: the third Monday of the month for the
+ * next month) at the Serbian RBP points, both sides, with offered, allocated and premium.
+ */
+export const fetchRbpAuctionDay = createServerFn({ method: "POST" })
+  .inputValidator((d: { day: string }) => d)
+  .handler(async ({ data }): Promise<RbpAuctionDayResponse> => {
+    const hit = auctionDayCache.get(data.day);
+    if (hit && Date.now() - hit.at < TTL_MS) return hit.res;
+    const warnings: string[] = [];
+    const rows: RbpApiRow[] = [];
+    await Promise.all(
+      RBP_SERBIAN_POINTS.map(async (p) => {
+        try {
+          const got = await fetchAll([
+            { property: "NetworkPointName", comparison: "eq", value: p.name },
+            { property: "ProductType", comparison: "eq", value: "Monthly" },
+            { property: "CapacityValidFromUTC", comparison: "gt", value: `${data.day}T00:00:00` },
+          ]);
+          rows.push(...got.filter((r) => r.networkPointName === p.name));
+        } catch (err) {
+          warnings.push(
+            `RBP ${p.name} Monthly: ${err instanceof Error ? err.message : "unavailable"}`,
+          );
+        }
+      }),
+    );
+    const res: RbpAuctionDayResponse = {
+      day: data.day,
+      product: "Monthly",
+      results: auctionDayResults(rows, data.day, "Monthly"),
+      warnings,
+    };
+    if (!warnings.length) auctionDayCache.set(data.day, { at: Date.now(), res });
     return res;
   });
