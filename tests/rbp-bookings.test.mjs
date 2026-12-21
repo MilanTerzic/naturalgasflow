@@ -47,12 +47,30 @@ test("aggregation: monthly covers every day, day-ahead only its day; no allocati
   assert.equal(unpublished, 1);
 });
 
-import { dailyBookings, dayAheadStatus, rbpDirection, RBP_KKD1 } from "../src/lib/rbp/bookings.ts";
+import {
+  BOOKING_TRACKER_LINES,
+  bookingSide,
+  bookingTotals,
+  dailyBookings,
+  dayAheadStatus,
+  rbpDirection,
+  RBP_KKD1,
+} from "../src/lib/rbp/bookings.ts";
 
 const da = (o) => ({
-  auctionCode: "a", point: RBP_KKD1, product: "Day ahead", status: "Closed",
-  from: "2026-12-07", to: "2026-12-08", exitTso: "FGSZ Zrt.", entryTso: "Transportgas Srbija doo",
-  offeringTso: "FGSZ.TSO", unit: "kWh/h", offeredMcm: 13.4, allocatedMcm: 4.59, ...o,
+  auctionCode: "a",
+  point: RBP_KKD1,
+  product: "Day ahead",
+  status: "Closed",
+  from: "2026-12-07",
+  to: "2026-12-08",
+  exitTso: "FGSZ Zrt.",
+  entryTso: "Transportgas Srbija doo",
+  offeringTso: "FGSZ.TSO",
+  unit: "kWh/h",
+  offeredMcm: 13.4,
+  allocatedMcm: 4.59,
+  ...o,
 });
 
 test("KKD1: FGSZ HU-exit day-ahead bookings are tracked as HU→RS flow", () => {
@@ -60,32 +78,123 @@ test("KKD1: FGSZ HU-exit day-ahead bookings are tracked as HU→RS flow", () => 
   assert.equal(list.length, 1);
   assert.equal(list[0].tso, "FGSZ");
   assert.equal(list[0].direction, "HU→RS (flow)");
-  assert.equal(rbpDirection(da({ exitTso: "Transportgas Srbija doo", entryTso: "FGSZ Zrt." })).reverse, true);
+  assert.equal(
+    rbpDirection(da({ exitTso: "Transportgas Srbija doo", entryTso: "FGSZ Zrt." })).reverse,
+    true,
+  );
 });
 
-test("KKD2: FGSZ rows mirror Gastrans bundled auctions and are not counted twice", () => {
-  const kkd2 = { point: "Kiskundorozsma 2", exitTso: "FGSZ Zrt.", entryTso: "Gastrans d.o.o. Novi Sad", allocatedMcm: 0.01 };
+test("KKD2: Gastrans and FGSZ sides are separate lines; the total counts the larger side once", () => {
+  const kkd2 = {
+    point: "Kiskundorozsma 2",
+    exitTso: "Gastrans d.o.o. Novi Sad",
+    entryTso: "FGSZ Zrt.",
+  };
   const list = dailyBookings(
-    [da({ ...kkd2, offeringTso: "FGSZ.TSO" }), da({ ...kkd2, offeringTso: "Gastrans d.o.o. Novi Sad", auctionCode: "b" })],
+    [
+      da({ ...kkd2, offeringTso: "FGSZ.TSO", allocatedMcm: 0.86 }),
+      da({
+        ...kkd2,
+        offeringTso: "Gastrans d.o.o. Novi Sad",
+        auctionCode: "b",
+        allocatedMcm: 0.68,
+      }),
+    ],
     ["2026-12-07"],
   );
-  assert.equal(list.length, 1);
-  assert.equal(list[0].tso, "Gastrans");
+  assert.deepEqual(list.map((b) => [b.tso, b.direction]).sort(), [
+    ["FGSZ", "RS→HU (flow)"],
+    ["Gastrans", "RS→HU (flow)"],
+  ]);
+  assert.deepEqual(bookingTotals(list, ["2026-12-07"]), [0.86]);
+});
+
+test("Kalotina and Kireevo: Bulgartransgaz (BG side) and Serbian side both tracked", () => {
+  const kal = {
+    point: "Kalotina (BG)/Dimitrovgrad (RS)",
+    exitTso: "Bulgartransgaz EAD",
+    entryTso: "Transportgas Srbija doo",
+    allocatedMcm: 0.4,
+  };
+  const kir = {
+    point: "Kireevo (BG) / Zaychar (RS)",
+    exitTso: "Gastrans d.o.o. Novi Sad",
+    entryTso: "Bulgartransgaz EAD",
+    allocatedMcm: 0.01,
+  };
+  const list = dailyBookings(
+    [
+      da({ ...kal, offeringTso: "BULGARTRANSGAZ EAD" }),
+      da({ ...kal, offeringTso: "Transportgas Srbija doo", auctionCode: "b" }),
+      da({ ...kir, offeringTso: "BULGARTRANSGAZ EAD", auctionCode: "c" }),
+      da({ ...kir, offeringTso: "Gastrans d.o.o. Novi Sad", auctionCode: "d" }),
+    ],
+    ["2026-12-07"],
+  );
+  const kalLines = list.filter((b) => b.point.startsWith("Kalotina"));
+  assert.deepEqual(kalLines.map((b) => b.tso).sort(), ["Bulgartransgaz", "Transportgas Srbija"]);
+  assert.ok(kalLines.every((b) => b.direction === "BG→RS (flow)"));
+  assert.equal(bookingSide("Bulgartransgaz", kal.point), "BG");
+  assert.equal(bookingSide("Transportgas Srbija", kal.point), "RS");
+  assert.ok(list.filter((b) => b.point.startsWith("Kireevo")).every((b) => b.reverse));
+  assert.deepEqual(bookingTotals(list, ["2026-12-07"]), [0.41]);
+});
+
+test("fixed tracker lines cover every Serbian point's flow direction on both sides", () => {
+  const pts = new Set(BOOKING_TRACKER_LINES.map((l) => l.point));
+  assert.equal(pts.size, 5);
+  for (const p of pts) assert.equal(BOOKING_TRACKER_LINES.filter((l) => l.point === p).length, 2);
 });
 
 test("D+1 day-ahead results are final only when yesterday's auction set is all closed", () => {
   const row = (day, status, code) => ({
-    productType: "Day ahead", status, auctionCode: code, offeringTSO: "X",
+    productType: "Day ahead",
+    status,
+    auctionCode: code,
+    offeringTSO: "X",
     capacityValidFromUTC: `${day}T05:00:00`,
   });
-  const prev = [row("2026-12-07", "Closed", "1"), row("2026-12-07", "Closed", "2"), row("2026-12-07", "Cancelled", "3")];
+  const prev = [
+    row("2026-12-07", "Closed", "1"),
+    row("2026-12-07", "Closed", "2"),
+    row("2026-12-07", "Cancelled", "3"),
+  ];
   assert.equal(dayAheadStatus(prev, "2026-12-08").final, false); // nothing for D+1 yet
   // first round closed, second round not listed yet
-  assert.equal(dayAheadStatus([...prev, row("2026-12-08", "Closed", "4"), row("2026-12-08", "Cancelled", "5")], "2026-12-08").final, false);
+  assert.equal(
+    dayAheadStatus(
+      [...prev, row("2026-12-08", "Closed", "4"), row("2026-12-08", "Cancelled", "5")],
+      "2026-12-08",
+    ).final,
+    false,
+  );
   // second round open
-  assert.equal(dayAheadStatus([...prev, row("2026-12-08", "Closed", "4"), row("2026-12-08", "Cancelled", "5"), row("2026-12-08", "Open", "6")], "2026-12-08").final, false);
-  const done = dayAheadStatus([...prev, row("2026-12-08", "Closed", "4"), row("2026-12-08", "Cancelled", "5"), row("2026-12-08", "Closed", "6")], "2026-12-08");
+  assert.equal(
+    dayAheadStatus(
+      [
+        ...prev,
+        row("2026-12-08", "Closed", "4"),
+        row("2026-12-08", "Cancelled", "5"),
+        row("2026-12-08", "Open", "6"),
+      ],
+      "2026-12-08",
+    ).final,
+    false,
+  );
+  const done = dayAheadStatus(
+    [
+      ...prev,
+      row("2026-12-08", "Closed", "4"),
+      row("2026-12-08", "Cancelled", "5"),
+      row("2026-12-08", "Closed", "6"),
+    ],
+    "2026-12-08",
+  );
   assert.deepEqual([done.done, done.pending, done.expected, done.final], [3, 0, 3, true]);
   // monthly products never count
-  assert.equal(dayAheadStatus([{ ...row("2026-12-08", "Closed", "m"), productType: "Monthly" }], "2026-12-08").final, false);
+  assert.equal(
+    dayAheadStatus([{ ...row("2026-12-08", "Closed", "m"), productType: "Monthly" }], "2026-12-08")
+      .final,
+    false,
+  );
 });
