@@ -1,0 +1,37 @@
+{
+  "configVersion": 0,
+  "apple": {
+    "info": {
+      "en-US": {
+        "title": "Gas Dashboard: Balance",
+        "subtitle": "Supply, Demand & Nominations",
+        "description": "See the gas balance at a glance.\n\nGas Dashboard puts supply and demand side by side in mcm/d, so you can tell quickly where the day stands. A supply-by-route view shows which routes are contributing, and data notes explain what sits behind the numbers.\n\nNeed to work with nominations? The MET nominations screen covers Hungary to Serbia in MWh per day, and your entries are saved so you can come back to them.\n\nWhat you get:\n\nA clear gas balance view in mcm/d\nSupply and demand shown together\nSupply broken down by route\nMET nominations for Hungary to Serbia in MWh per day\nSaved nomination values\nData notes for context\n\nBuilt for people who follow the gas market and want the key figures in one simple, focused screen.",
+        "keywords": [
+          "natural",
+          "energy",
+          "MWh",
+          "mcm",
+          "pipeline",
+          "MET",
+          "Hungary",
+          "Serbia",
+          "route",
+          "market",
+          "flow",
+          "trader",
+          "analyst"
+        ],
+        "promoText": ""
+      }
+    }
+  },
+  "play": {
+    "info": {
+      "en-US": {
+        "title": "Gas Dashboard",
+        "shortDescription": "Track gas balance, supply by route and Hungary to Serbia MET nominations.",
+        "fullDescription": "Gas Dashboard brings the daily gas balance into one focused view. Supply and demand appear side by side in mcm/d, so you can see how the day is shaping up without digging through spreadsheets.\n\nA supply-by-route breakdown shows where volumes are coming from. The app also includes data notes, which give context for the figures on screen and help you read them correctly.\n\nThe nominations tab is made for MET nominations on the Hungary to Serbia corridor. Values are shown in MWh per day, and your saved entries stay available when you return.\n\nKey features:\n\n- Gas balance overview in mcm/d\n- Supply and demand comparison\n- Supply split by route\n- MET nominations for Hungary to Serbia in MWh per day\n- Saved nomination values\n- Data notes that explain the numbers\n\nIt suits energy analysts, traders and anyone following the regional gas market who wants key supply, demand and nomination figures in a simple mobile layout. Open it to check the balance, review the routes and keep nominations close at hand."
+      }
+    }
+  }
+}
