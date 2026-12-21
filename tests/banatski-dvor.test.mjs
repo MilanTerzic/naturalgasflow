@@ -62,3 +62,18 @@ test("a reported flat rate replaces inferred withdrawals and projects the days l
   assert.equal(r.daysLeft, 147);
   assert.equal(r.emptyOn, "2027-04-29");
 });
+
+test("without a reported rate, days left use the 7-day average of inferred withdrawals", () => {
+  const rows = Array.from({ length: 10 }, (_, i) => ({
+    date: `2026-12-${String(i + 1).padStart(2, "0")}`,
+    is_forecast: false,
+    balance_available: true,
+    storage_withdrawal_mcm: i < 3 ? 0 : 2,
+    storage_injection_mcm: 0,
+  }));
+  const bd = bdStock(rows, 450, "2026-11-30", () => null);
+  assert.equal(bd.withdrawn, 14);
+  assert.equal(bd.rateSource, "avg7");
+  assert.equal(bd.rate, 2);
+  assert.equal(bd.daysLeft, Math.floor(436 / 2));
+});

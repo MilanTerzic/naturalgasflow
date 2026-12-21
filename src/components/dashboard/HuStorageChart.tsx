@@ -240,7 +240,7 @@ export function HuStoragePanel({
             bd?.from
               ? `est. · −${bd.withdrawn.toFixed(1)} mcm ${bd.reported ? "withdrawn" : "inferred"} since ${shortDay(bd.from)}${bd.partial ? " (partial)" : ""}` +
                 (bd.rate !== null
-                  ? ` · ${bd.rate.toFixed(1)} mcm/d reported, flat: ~${bd.daysLeft} d left (to ${shortDay(bd.emptyOn as string)})`
+                  ? ` · ${bd.rate.toFixed(1)} mcm/d ${bd.rateSource === "reported" ? "reported, flat" : "7-day avg, inferred"}: ~${bd.daysLeft} d left (to ${shortDay(bd.emptyOn as string)})`
                   : "")
               : "assumed full · no withdrawal counted"
           }

@@ -16,8 +16,13 @@ export interface BdStock {
   to: string | null;
   /** True when the balance rows start after the full-on day, so earlier days are missing. */
   partial: boolean;
-  /** Reported withdrawal rate on the day after `to` (assumed flat onwards), mcm/d; else null. */
+  /**
+   * Rate used to project the stock: the reported rate on the day after `to` (assumed flat), else
+   * the average inferred withdrawal of the last 7 counted days; null when that is zero.
+   */
   rate: number | null;
+  /** Where `rate` comes from. */
+  rateSource: "reported" | "avg7" | null;
   /** True when every counted withdrawal day used the reported rate. */
   reported: boolean;
   /** At `rate`, whole days of stock left after `to`, and the last gas day it lasts; else null. */
@@ -41,6 +46,7 @@ export function bdStock(
   let from: string | null = null;
   let to: string | null = null;
   let inferred = false;
+  const outs: number[] = [];
   for (const r of rows) {
     if (r.date <= fullOn || r.is_forecast) continue;
     // A reported rate counts without a complete balance; an inferred one needs it.
@@ -50,11 +56,16 @@ export function bdStock(
     const inj = k === null ? r.storage_injection_mcm : 0;
     if (k === null && out > 0) inferred = true;
     stock = Math.min(capacity, Math.max(0, stock - out + inj));
+    outs.push(out - inj);
     from ??= r.date;
     to = r.date;
   }
   const first = rows.find((r) => !r.is_forecast)?.date ?? null;
-  const rate = known(addDay(to ?? fullOn));
+  const reportedRate = known(addDay(to ?? fullOn));
+  const last7 = outs.slice(-7);
+  const avg7 = last7.length ? last7.reduce((s, v) => s + v, 0) / last7.length : 0;
+  const rate = reportedRate ?? (avg7 > 0 ? +avg7.toFixed(2) : null);
+  const rateSource = reportedRate !== null ? "reported" : rate !== null ? "avg7" : null;
   const daysLeft = rate && rate > 0 ? Math.floor(stock / rate) : null;
   return {
     stock,
@@ -63,6 +74,7 @@ export function bdStock(
     to,
     partial: first !== null && first > fullOn && first > addDay(fullOn),
     rate,
+    rateSource,
     reported: from !== null && !inferred,
     daysLeft,
     emptyOn: daysLeft === null ? null : addDays(to ?? fullOn, daysLeft),

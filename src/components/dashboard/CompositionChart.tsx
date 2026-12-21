@@ -135,7 +135,7 @@ export function CompositionChart({
           type="monotone"
           dataKey="chart_bd_withdrawal"
           stackId="supply"
-          name={`Banatski Dvor withdrawal (${bdKnownLabel()}; inferred before)`}
+          name={`Banatski Dvor withdrawal (${bdKnownLabel()})`}
           stroke={BD_AREA}
           strokeDasharray="3 2"
           fill={BD_AREA}
