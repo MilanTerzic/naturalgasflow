@@ -2,41 +2,41 @@
 @tailwind components;
 @tailwind utilities;
 
-/* RGB channels so tailwind.config.ts can add alpha; lib/theme.ts mirrors them as hex. iOS system colors, with the
-   accents from Apple's increased-contrast set and a darker light muted text so every pairing clears 4.5:1. */
+/* RGB channels so tailwind.config.ts can add alpha; lib/theme.ts mirrors them as hex. Neutral ground, blue-black ink
+   and the blue of a gas flame as the one accent. */
 @layer base {
   :root {
-    --background: 242 242 247;
-    --foreground: 0 0 0;
-    --card: 255 255 255;
-    --card-foreground: 0 0 0;
-    --primary: 0 64 221;
+    --background: 255 255 255;
+    --foreground: 11 20 32;
+    --card: 243 245 248;
+    --card-foreground: 11 20 32;
+    --primary: 10 91 211;
     --primary-foreground: 255 255 255;
-    --secondary: 229 229 234;
-    --secondary-foreground: 0 0 0;
-    --muted: 229 229 234;
-    --muted-foreground: 92 92 97;
-    --destructive: 215 0 21;
+    --secondary: 233 237 242;
+    --secondary-foreground: 11 20 32;
+    --muted: 233 237 242;
+    --muted-foreground: 85 96 110;
+    --destructive: 200 0 26;
     --destructive-foreground: 255 255 255;
-    --border: 231 231 232;
-    --input: 229 229 234;
+    --border: 227 231 236;
+    --input: 237 240 244;
   }
 
   .dark:root {
-    --background: 0 0 0;
-    --foreground: 255 255 255;
-    --card: 28 28 30;
-    --card-foreground: 255 255 255;
-    --primary: 64 156 255;
-    --primary-foreground: 0 0 0;
-    --secondary: 44 44 46;
-    --secondary-foreground: 255 255 255;
-    --muted: 44 44 46;
-    --muted-foreground: 152 152 157;
-    --destructive: 255 69 58;
-    --destructive-foreground: 0 0 0;
-    --border: 56 56 58;
-    --input: 44 44 46;
+    --background: 7 11 16;
+    --foreground: 242 245 249;
+    --card: 18 24 33;
+    --card-foreground: 242 245 249;
+    --primary: 91 159 255;
+    --primary-foreground: 4 16 31;
+    --secondary: 27 35 46;
+    --secondary-foreground: 242 245 249;
+    --muted: 27 35 46;
+    --muted-foreground: 152 163 177;
+    --destructive: 255 90 79;
+    --destructive-foreground: 26 5 2;
+    --border: 37 46 58;
+    --input: 27 35 46;
   }
 }
 

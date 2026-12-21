@@ -26,6 +26,10 @@ import { Route as DashRegionRouteImport } from './routes/_dash.region'
 import { Route as DashSrbijagasRouteImport } from './routes/_dash.srbijagas'
 import { Route as DashStorageRouteImport } from './routes/_dash.storage'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
+import { Route as ApiPublicAccountRouteImport } from './routes/api/public/account'
+import { Route as ApiPublicBalanceRouteImport } from './routes/api/public/balance'
+import { Route as ApiPublicNominationsRouteImport } from './routes/api/public/nominations'
+import { Route as ApiPublicVersionRouteImport } from './routes/api/public/version'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -111,6 +115,26 @@ const ApiChatRoute = ApiChatRouteImport.update({
   path: '/api/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicAccountRoute = ApiPublicAccountRouteImport.update({
+  id: '/api/public/account',
+  path: '/api/public/account',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicBalanceRoute = ApiPublicBalanceRouteImport.update({
+  id: '/api/public/balance',
+  path: '/api/public/balance',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicNominationsRoute = ApiPublicNominationsRouteImport.update({
+  id: '/api/public/nominations',
+  path: '/api/public/nominations',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicVersionRoute = ApiPublicVersionRouteImport.update({
+  id: '/api/public/version',
+  path: '/api/public/version',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -129,6 +153,10 @@ export interface FileRoutesByFullPath {
   '/srbijagas': typeof DashSrbijagasRoute
   '/storage': typeof DashStorageRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/public/account': typeof ApiPublicAccountRoute
+  '/api/public/balance': typeof ApiPublicBalanceRoute
+  '/api/public/nominations': typeof ApiPublicNominationsRoute
+  '/api/public/version': typeof ApiPublicVersionRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -147,6 +175,10 @@ export interface FileRoutesByTo {
   '/srbijagas': typeof DashSrbijagasRoute
   '/storage': typeof DashStorageRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/public/account': typeof ApiPublicAccountRoute
+  '/api/public/balance': typeof ApiPublicBalanceRoute
+  '/api/public/nominations': typeof ApiPublicNominationsRoute
+  '/api/public/version': typeof ApiPublicVersionRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -167,6 +199,10 @@ export interface FileRoutesById {
   '/_dash/srbijagas': typeof DashSrbijagasRoute
   '/_dash/storage': typeof DashStorageRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/public/account': typeof ApiPublicAccountRoute
+  '/api/public/balance': typeof ApiPublicBalanceRoute
+  '/api/public/nominations': typeof ApiPublicNominationsRoute
+  '/api/public/version': typeof ApiPublicVersionRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -187,6 +223,10 @@ export interface FileRouteTypes {
     | '/srbijagas'
     | '/storage'
     | '/api/chat'
+    | '/api/public/account'
+    | '/api/public/balance'
+    | '/api/public/nominations'
+    | '/api/public/version'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -205,6 +245,10 @@ export interface FileRouteTypes {
     | '/srbijagas'
     | '/storage'
     | '/api/chat'
+    | '/api/public/account'
+    | '/api/public/balance'
+    | '/api/public/nominations'
+    | '/api/public/version'
   id:
     | '__root__'
     | '/'
@@ -224,6 +268,10 @@ export interface FileRouteTypes {
     | '/_dash/srbijagas'
     | '/_dash/storage'
     | '/api/chat'
+    | '/api/public/account'
+    | '/api/public/balance'
+    | '/api/public/nominations'
+    | '/api/public/version'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -232,6 +280,10 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   NewsletterRoute: typeof NewsletterRoute
   ApiChatRoute: typeof ApiChatRoute
+  ApiPublicAccountRoute: typeof ApiPublicAccountRoute
+  ApiPublicBalanceRoute: typeof ApiPublicBalanceRoute
+  ApiPublicNominationsRoute: typeof ApiPublicNominationsRoute
+  ApiPublicVersionRoute: typeof ApiPublicVersionRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -355,6 +407,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiChatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/account': {
+      id: '/api/public/account'
+      path: '/api/public/account'
+      fullPath: '/api/public/account'
+      preLoaderRoute: typeof ApiPublicAccountRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/balance': {
+      id: '/api/public/balance'
+      path: '/api/public/balance'
+      fullPath: '/api/public/balance'
+      preLoaderRoute: typeof ApiPublicBalanceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/nominations': {
+      id: '/api/public/nominations'
+      path: '/api/public/nominations'
+      fullPath: '/api/public/nominations'
+      preLoaderRoute: typeof ApiPublicNominationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/version': {
+      id: '/api/public/version'
+      path: '/api/public/version'
+      fullPath: '/api/public/version'
+      preLoaderRoute: typeof ApiPublicVersionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -396,6 +476,10 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   NewsletterRoute: NewsletterRoute,
   ApiChatRoute: ApiChatRoute,
+  ApiPublicAccountRoute: ApiPublicAccountRoute,
+  ApiPublicBalanceRoute: ApiPublicBalanceRoute,
+  ApiPublicNominationsRoute: ApiPublicNominationsRoute,
+  ApiPublicVersionRoute: ApiPublicVersionRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

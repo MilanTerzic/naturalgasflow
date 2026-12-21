@@ -1,0 +1,344 @@
+{
+  "apiVersion": 1,
+  "unknownEnumValue": "__unknown__",
+  "operations": [
+    {
+      "name": "getAccount",
+      "method": "GET",
+      "path": "/api/public/account",
+      "file": "src/routes/api/public/account.ts",
+      "public": false,
+      "input": null,
+      "output": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "disabled"
+            ]
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "user"
+            ]
+          }
+        },
+        "required": [
+          "email",
+          "status",
+          "role"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "getBalance",
+      "method": "GET",
+      "path": "/api/public/balance",
+      "file": "src/routes/api/public/balance.ts",
+      "public": false,
+      "input": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "savedOnly": {
+            "type": "boolean"
+          }
+        }
+      },
+      "output": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "today": {
+            "type": "string"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "isForecast": {
+                  "type": "boolean"
+                },
+                "provisional": {
+                  "type": "boolean"
+                },
+                "temperatureC": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "demandMcm": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "supplyMcm": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "hungaryMcm": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "bulgariaMcm": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "domesticMcm": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "balanceMcm": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "date",
+                "isForecast",
+                "provisional",
+                "temperatureC",
+                "demandMcm",
+                "supplyMcm",
+                "hungaryMcm",
+                "bulgariaMcm",
+                "domesticMcm",
+                "balanceMcm"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "today",
+          "days",
+          "warnings"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "listNominations",
+      "method": "GET",
+      "path": "/api/public/nominations",
+      "file": "src/routes/api/public/nominations.ts",
+      "public": false,
+      "input": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "output": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "nominations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "gasDay": {
+                  "type": "string"
+                },
+                "nominatedMwh": {
+                  "type": "number"
+                },
+                "updatedAt": {
+                  "type": "string"
+                },
+                "updatedByEmail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "gasDay",
+                "nominatedMwh",
+                "updatedAt",
+                "updatedByEmail"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "nominations"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "removeNomination",
+      "method": "DELETE",
+      "path": "/api/public/nominations",
+      "file": "src/routes/api/public/nominations.ts",
+      "public": false,
+      "input": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "gasDay": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        },
+        "required": [
+          "gasDay"
+        ]
+      },
+      "output": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "gasDay": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "gasDay"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "saveNomination",
+      "method": "PUT",
+      "path": "/api/public/nominations",
+      "file": "src/routes/api/public/nominations.ts",
+      "public": false,
+      "input": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "gasDay": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "nominatedMwh": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000
+          }
+        },
+        "required": [
+          "gasDay",
+          "nominatedMwh"
+        ]
+      },
+      "output": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "gasDay": {
+            "type": "string"
+          },
+          "nominatedMwh": {
+            "type": "number"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "updatedByEmail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "gasDay",
+          "nominatedMwh",
+          "updatedAt",
+          "updatedByEmail"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "sources": {
+    "expo/lib/lovable-api-version.ts": "sha256:bbc28bb4d07a1e7199dd69f190bbfaac8cdd318c897aebaf1647153f5536ce16",
+    "src/lib/api-auth.server.ts": "sha256:d021271dc0a50f3a082f494753c2dd8256bb6a0cfd2b501dc6c5830a55d4ea14",
+    "src/lib/api-route.ts": "sha256:329612f84a59df70d8ffd91640bb35d99fb8adaab52d1a785ce5b2f804d4ad9c",
+    "src/lib/api-schemas/nominations.ts": "sha256:02ef127bcf54b35dc0a55e00bf93b0f787a4a2367de5491f7330068f2d28ba78",
+    "src/lib/app-access.server.ts": "sha256:2ba69add6b3914bf096c3ce280048964b8fbe5506705f5e849707b5b5a743b89",
+    "src/lib/data/entsog.functions.ts": "sha256:6b06a6c9e4b70daf9cb274e9387ebf0c5efac9e424158b176e01289c4007b84d",
+    "src/lib/data/openmeteo.functions.ts": "sha256:f3dfeadd558416aa6f4a0375fe1d71503258d198d542e0cc4e84bdebd5ae42f6",
+    "src/lib/gas/config.ts": "sha256:5308a53ad4349c7cdd2251fb86ca2e0842ee77a21ebb9153db4cae12ab76f187",
+    "src/lib/gas/demand-adjust.ts": "sha256:d9cdbae5a41276654aea4a70e2b0cd35cc362afb0255c1aa181f2b3b3b62bb9e",
+    "src/lib/gas/demand.ts": "sha256:6cffcb8434cd42b8ecbe086f24f475182c34684ccc8978718445eaa17ae30e0f",
+    "src/routes/api/public/account.ts": "sha256:b5a43979de9ff0a999efeb057332bf615537a93308ef6040cc92805d3a23189b",
+    "src/routes/api/public/balance.ts": "sha256:6aaadb70246ab79c988c32e7052b44cbea85bf7c0ecf58deabca3757f1def926",
+    "src/routes/api/public/nominations.ts": "sha256:169ecaf38f94f46d09ff38a4da3c605cd258bffd6fc8ffe8e66f56e98471c4e6",
+    "src/routes/api/public/version.ts": "sha256:a0e9680baf0700f6716d068920d21c470034b70aa4461ab38f1d02f25bf5c49b"
+  }
+}

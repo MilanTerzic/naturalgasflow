@@ -1,15 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { createClient } from "@supabase/supabase-js";
 
-const DEFAULT_OWNER_EMAIL = "milan.terzic@met.com";
-const AUTO_APPROVE_DOMAIN = "@met.com";
-
 function normalizeEmail(value: string) {
   return String(value ?? "").trim().toLowerCase();
-}
-
-function ownerEmail() {
-  return normalizeEmail(process.env.NATURAL_GAS_OWNER_EMAIL ?? DEFAULT_OWNER_EMAIL);
 }
 
 function publicAuthClient() {
@@ -46,52 +39,8 @@ async function adminClient() {
 }
 
 async function ensureAccess(userId: string, email: string) {
-  const admin = await adminClient();
-  const normalizedEmail = normalizeEmail(email);
-  const isOwner = normalizedEmail === ownerEmail();
-  const isMet = normalizedEmail.endsWith(AUTO_APPROVE_DOMAIN);
-  const desiredStatus = isMet ? "approved" : "pending";
-  const desiredRole = isOwner ? "admin" : "user";
-
-  const { data: existing, error: lookupError } = await admin
-    .from("app_user_access")
-    .select("status,role,email")
-    .eq("user_id", userId)
-    .maybeSingle();
-  if (lookupError) throw new Error(`user_access_lookup_failed: ${lookupError.message}`);
-
-  if (!existing) {
-    const { error } = await admin.from("app_user_access").insert({
-      user_id: userId,
-      email: normalizedEmail,
-      status: desiredStatus,
-      role: desiredRole,
-      reviewed_at: desiredStatus === "approved" ? new Date().toISOString() : null,
-    });
-    if (error) throw new Error(`access_create_failed: ${error.message}`);
-    return { status: desiredStatus as "approved" | "pending", role: desiredRole as "admin" | "user" };
-  }
-
-  // MET accounts remain automatically approved. The owner remains admin.
-  if (isMet && (existing.status !== "approved" || existing.role !== desiredRole || existing.email !== normalizedEmail)) {
-    const { error } = await admin
-      .from("app_user_access")
-      .update({
-        email: normalizedEmail,
-        status: "approved",
-        role: desiredRole,
-        reviewed_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-      .eq("user_id", userId);
-    if (error) throw new Error(`access_auto_approve_failed: ${error.message}`);
-    return { status: "approved" as const, role: desiredRole as "admin" | "user" };
-  }
-
-  return {
-    status: String(existing.status ?? "pending") as "pending" | "approved" | "rejected" | "disabled",
-    role: existing.role === "admin" ? ("admin" as const) : ("user" as const),
-  };
+  const access = await import("./app-access.server");
+  return access.ensureAccess(userId, email);
 }
 
 async function establishSession(userId: string, email: string) {
