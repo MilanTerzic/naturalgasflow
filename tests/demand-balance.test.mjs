@@ -286,7 +286,7 @@ test("missing temperature leaves demand and the storage balance missing, not zer
   assert.equal(rows[0].storage_imbalance_raw_mcm, 0);
 });
 
-// Deficit split: > 1 mcm/d is Banatski Dvor (max 5 mcm/d), the rest is system gas.
+// Deficit split: Banatski Dvor up to 5 mcm/d, the rest is system gas.
 async function oneDayWithDeficit(deficit, knownBdWithdrawal = () => null) {
   const { hddDemand } = await import("../src/lib/gas/demand.ts");
   const demand = hddDemand(5);
@@ -312,10 +312,13 @@ async function oneDayWithDeficit(deficit, knownBdWithdrawal = () => null) {
 
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ≠ ${b}`);
 
-test("a deficit of 1 mcm/d or less is system gas, not storage", async () => {
+test("the whole deficit comes from Banatski Dvor, so supply + withdrawal meets demand", async () => {
   const row = await oneDayWithDeficit(0.8);
-  assert.equal(row.storage_withdrawal_mcm, 0);
-  close(row.system_gas_mcm, 0.8);
+  close(row.storage_withdrawal_mcm, 0.8);
+  close(row.system_gas_mcm, 0);
+  const big = await oneDayWithDeficit(6.5);
+  close(big.storage_withdrawal_mcm, 5);
+  close(big.system_gas_mcm, 1.5);
 });
 
 test("a deficit above 1 mcm/d is taken entirely from Banatski Dvor", async () => {

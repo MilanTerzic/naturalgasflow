@@ -118,7 +118,7 @@ function BalancePage() {
             <ChartCard
               title="Serbian gas supply and demand"
               description={`Supply by route against required demand, ${rate}. Future dates show the demand forecast only.`}
-              info="Stacked areas are ENTSOG allocations by entry point. Hungary entry is split into MET's own nominated volume (entered below) and everyone else; with no nomination saved, MET counts as 0. The Bulgaria area is shown after the Bosnia share is taken off. The gap up to modelled demand is split by rule: a deficit above 1 mcm/d is read as Banatski Dvor withdrawal (max 5 mcm/d), a smaller deficit, or anything beyond 5, as system gas (linepack / balancing). The line is modelled Serbian demand: solid for past days, dashed for the forecast."
+              info="Stacked areas are ENTSOG allocations by entry point. Hungary entry is split into MET's own nominated volume (entered below) and everyone else; with no nomination saved, MET counts as 0. The Bulgaria area is shown after the Bosnia share is taken off. The gap up to modelled demand is split by rule: the whole deficit is read as Banatski Dvor withdrawal (max 5 mcm/d); anything beyond 5 is system gas (linepack / balancing). A surplus means no withdrawal. The line is modelled Serbian demand: solid for past days, dashed for the forecast."
               height={380}
             >
               <CompositionChart

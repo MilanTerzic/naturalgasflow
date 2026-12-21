@@ -2338,7 +2338,7 @@ function sourceMix(b: BalanceRows[number], nominations: Map<string, number>) {
     huMet: hu.metMcm ?? 0,
     huOthers: hu.othersMcm ?? 0,
     // Model demand − metered sources (buildBalance): Banatski Dvor at the reported rate where
-    // there is one, else a deficit above 1 mcm/d (max 5 mcm/d); the rest is system gas.
+    // there is one, else the whole deficit (max 5 mcm/d); the rest is system gas.
     bd: b.storage_withdrawal_mcm,
     system: b.system_gas_mcm ?? 0,
     injection: b.storage_injection_mcm,
