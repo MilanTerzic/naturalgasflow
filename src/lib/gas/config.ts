@@ -111,11 +111,12 @@ export const MAX_STORAGE_INJECTION = 2.5;
 /** Banatski Dvor maximum withdrawal, mcm/d. */
 export const MAX_STORAGE_WITHDRAWAL = 5.0;
 /**
- * A deficit (modelled demand − metered supply) above this, mcm/d, is read as Banatski Dvor
- * withdrawal (capped at MAX_STORAGE_WITHDRAWAL); a deficit at or below it is system gas
- * (linepack / balancing), and so is any part above the withdrawal cap.
+ * A deficit (modelled demand − pipeline supply) above this, mcm/d, is read as Banatski Dvor
+ * withdrawal (capped at MAX_STORAGE_WITHDRAWAL); anything beyond the cap is system gas.
+ * 0 since 21 Dec 2026: the whole shortfall comes from storage, so supply + withdrawal
+ * matches demand on every short day.
  */
-export const BD_WITHDRAWAL_THRESHOLD_MCM = 1.0;
+export const BD_WITHDRAWAL_THRESHOLD_MCM = 0;
 /**
  * Banatski Dvor is assumed full on this gas day; inferred withdrawals are deducted after it.
  */
@@ -134,7 +135,7 @@ export const BD_ASSUMED_FULL_ON = "2026-11-30";
 export const BD_KNOWN_WITHDRAWAL: { from: string; to: string | null; mcmPerDay: number } | null =
   null;
 /** How Banatski Dvor withdrawal is counted, for chart and newsletter labels. */
-export const BD_RULE_LABEL = `inferred when short: gap to model demand above ${BD_WITHDRAWAL_THRESHOLD_MCM} mcm/d, max ${MAX_STORAGE_WITHDRAWAL} mcm/d`;
+export const BD_RULE_LABEL = `inferred when short: the whole gap between model demand and pipeline supply, max ${MAX_STORAGE_WITHDRAWAL} mcm/d`;
 /** Short label for the reported rate, e.g. "3 mcm/d reported from 1 Dec"; else the rule. */
 export function bdKnownLabel(): string {
   const k = BD_KNOWN_WITHDRAWAL;
