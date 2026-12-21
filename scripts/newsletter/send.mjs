@@ -182,6 +182,7 @@ async function main() {
         info = await render(page, pageUrl);
       }
     }
+    if (info.rbpWarnings?.length) console.log(`RBP warnings: ${info.rbpWarnings.join(" | ")}`);
     console.log(
       info.waitFor?.length
         ? `Still not published at ${belgradeNow().minutes} min: ${info.waitFor.join(", ")}; sending with a note.`
