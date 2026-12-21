@@ -64,7 +64,45 @@ test("gas added to Others later is counted from its day onward", () => {
     met: { date: "2026-12-01", mcm: 0 },
     othersAdded: [{ date: "2026-12-03", mcm: 13 }],
   };
-  const entry = new Map([["2026-12-01", 1], ["2026-12-02", 1], ["2026-12-03", 1], ["2026-12-04", 1]]);
-  const rows = buildHuStorage({ huEntryMcm: entry, nominationsMwh: new Map(), to: "2026-12-04", anchors: a });
-  assert.deepEqual(rows.map((r) => r.others), [99, 98, 110, 109]);
+  const entry = new Map([
+    ["2026-12-01", 1],
+    ["2026-12-02", 1],
+    ["2026-12-03", 1],
+    ["2026-12-04", 1],
+  ]);
+  const rows = buildHuStorage({
+    huEntryMcm: entry,
+    nominationsMwh: new Map(),
+    to: "2026-12-04",
+    anchors: a,
+  });
+  assert.deepEqual(
+    rows.map((r) => r.others),
+    [99, 98, 110, 109],
+  );
+});
+
+import {
+  buildAnalysis,
+  aggregateMonthly,
+  DEFAULT_OVERRIDES,
+} from "../src/lib/srbijagas/helpers.ts";
+
+test("Srbijagas: implied offtake above 22 mcm/d is flagged implausible and left out of totals", () => {
+  const all = ["kireevo", "kiskundorozsma_2", "kiskundorozsma_hu", "kalotina"];
+  const rows = buildAnalysis({
+    ...DEFAULT_OVERRIDES,
+    dates: ["2025-01-10", "2025-01-11"],
+    flows: [
+      { date: "2025-01-10", kireevo: 32, kkd2: 20, kkdHu: 1, kalotina: 0.1, publishedPoints: all },
+      { date: "2025-01-11", kireevo: 32, kkd2: 2, kkdHu: 1, kalotina: 0.1, publishedPoints: all },
+    ],
+    temps: [],
+    domesticProduction: 0.5,
+  });
+  assert.equal(rows[0].source, "measured");
+  assert.equal(rows[1].source, "implausible");
+  const [m] = aggregateMonthly(rows);
+  assert.equal(m.valid_days, 1);
+  assert.ok(m.serbian_mcm < 15);
 });

@@ -11,6 +11,13 @@ import type {
 } from "./types";
 import type { TempRow } from "@/lib/gas/types";
 
+/**
+ * Implied offtake above this is not a Serbian consumption day: the record winter peak is
+ * around 20 mcm/d and the demand model caps at 18. Such days come from a transit point
+ * (Kiskundorozsma 2) published low or late, so Kireevo's transit reads as Serbian offtake.
+ */
+export const IMPLAUSIBLE_OFFTAKE_MCM = 22;
+
 export function hdd(t: number | null, base = 18): number | null {
   if (t == null) return null;
   return Math.max(0, base - t);
@@ -126,6 +133,7 @@ export function buildAnalysis(opts: {
     if (manualS != null) serbianConsumption = manualS;
 
     let source: AnalysisRow["source"] = measured ? "measured" : "missing";
+    if (measured && serbianConsumption > IMPLAUSIBLE_OFFTAKE_MCM) source = "implausible";
     if (manualS != null) source = "manual_override";
 
     return {
@@ -170,7 +178,7 @@ export function aggregateMonthly(rows: AnalysisRow[]): MonthlyAggRow[] {
       };
       map.set(m, agg);
     }
-    if (r.source !== "missing") {
+    if (r.source !== "missing" && r.source !== "implausible") {
       agg.serbian_mcm += r.serbian_consumption_mcm;
       agg.bosnia_mcm += r.bosnia_mcm;
       agg.valid_days += 1;
