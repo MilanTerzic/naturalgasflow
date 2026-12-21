@@ -7,11 +7,7 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "scheme": "pc67867c735ce4c348aaf7270e5540dc7",
-    "platforms": [
-      "ios",
-      "android",
-      "web"
-    ],
+    "platforms": ["ios", "android", "web"],
     "ios": {
       "supportsTablet": false,
       "requireFullScreen": true,
@@ -32,7 +28,10 @@
       "expo-secure-store"
     ],
     "android": {
-      "package": "app.gasdashboard.fm786z"
+      "package": "app.gasdashboard.fm786z",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png"
+      }
     }
   }
 }
