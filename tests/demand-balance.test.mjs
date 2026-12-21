@@ -342,11 +342,17 @@ test("a reported Banatski Dvor rate replaces the rule; the rest of the gap is sy
   close(small.residual_gap_mcm, 2.2); // reported gas beyond the gap: residual surplus
 });
 
-test("the default reported rate is 3 mcm/d from 1 Dec 2026, flat onwards", async () => {
+test("no fixed Banatski Dvor rate: withdrawal is inferred only when supply falls short", async () => {
   const { bdKnownWithdrawal } = await import("../src/lib/gas/config.ts");
   assert.equal(bdKnownWithdrawal("2026-11-30"), null);
-  assert.equal(bdKnownWithdrawal("2026-12-01"), 3);
-  assert.equal(bdKnownWithdrawal("2027-02-15"), 3);
+  assert.equal(bdKnownWithdrawal("2026-12-01"), null);
+  assert.equal(bdKnownWithdrawal("2027-02-15"), null);
+  // Surplus day: nothing withdrawn; short day: the gap above the threshold, capped.
+  const surplus = await oneDayWithDeficit(-2);
+  assert.equal(surplus.storage_withdrawal_mcm, 0);
+  const short = await oneDayWithDeficit(3);
+  assert.ok(short.storage_withdrawal_mcm > 2.9 && short.storage_withdrawal_mcm <= 5);
+  assert.ok(!short.storage_withdrawal_reported);
 });
 
 test("Bosnia: from Belgrade temperature by default, share of BG imports when switched off", async () => {

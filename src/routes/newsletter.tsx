@@ -1246,7 +1246,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       <Section
         shot="hu-storage"
         title="Srbijagas storage balance"
-        subtitle={`Hungary: Srbijagas total stock vs start of series, daily and cumulative withdrawal (ENTSOG allocation at Kiskundorozsma, HU→RS) · Serbia: Banatski Dvor estimated from its ${BANATSKI_DVOR_CAPACITY_MCM} mcm working capacity, assumed full on ${BD_ASSUMED_FULL_ON}, minus withdrawals: ${bdKnownLabel()}, assumed flat until further notice (no daily stock published)`}
+        subtitle={`Hungary: Srbijagas total stock vs start of series, daily and cumulative withdrawal (ENTSOG allocation at Kiskundorozsma, HU→RS) · Serbia: Banatski Dvor estimated from its ${BANATSKI_DVOR_CAPACITY_MCM} mcm working capacity, assumed full on ${BD_ASSUMED_FULL_ON}, minus withdrawals ${bdKnownLabel()} (no daily stock published)`}
       >
         {huStorage.error && <Unavailable>{huStorage.error}</Unavailable>}
         {huStorage.rows.length > 0 && (
@@ -1517,7 +1517,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       <Section
         shot="balance"
         title="Serbian demand, temperature and supply"
-        subtitle="mcm/d · stacked areas = supply by source (ENTSOG allocation; HU entry split by saved MET nominations; Banatski Dvor withdrawal ${bdKnownLabel()}, flat until further notice (before that inferred: gap to model demand above 1 mcm/d, max 5); the rest of the gap = system gas (linepack / balancing)) · lines = demand from Belgrade temperature (fitted HDD model), dashed = forecast"
+        subtitle={`mcm/d · stacked areas = supply by source (ENTSOG allocation; HU entry split by saved MET nominations; Banatski Dvor withdrawal ${bdKnownLabel()}; the rest of the gap = system gas (linepack / balancing)) · lines = demand from Belgrade temperature (fitted HDD model), dashed = forecast`}
       >
         {tempsQ.data?.error && <Unavailable>{tempsQ.data.error}</Unavailable>}
         <div className="h-[260px]">

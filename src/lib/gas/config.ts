@@ -117,8 +117,7 @@ export const MAX_STORAGE_WITHDRAWAL = 5.0;
  */
 export const BD_WITHDRAWAL_THRESHOLD_MCM = 1.0;
 /**
- * Banatski Dvor is assumed full on this gas day; withdrawals are deducted after it. Set to the
- * eve of the reported withdrawal start (BD_KNOWN_WITHDRAWAL), since it did not withdraw before.
+ * Banatski Dvor is assumed full on this gas day; inferred withdrawals are deducted after it.
  */
 export const BD_ASSUMED_FULL_ON = "2026-11-30";
 /**
@@ -126,15 +125,20 @@ export const BD_ASSUMED_FULL_ON = "2026-11-30";
  * null = until further notice, so forecast days carry it too). On these days it replaces the
  * deficit rule: storage withdrawal is this rate, and the rest of the supply gap is system gas
  * (or a residual surplus).
+ *
+ * null (since 21 Dec 2026): no fixed rate. Srbijagas withdraws only when supply falls short,
+ * so every day, history included, uses the deficit rule: withdrawal = the gap between model
+ * demand and pipeline supply when it exceeds BD_WITHDRAWAL_THRESHOLD_MCM, capped at
+ * MAX_STORAGE_WITHDRAWAL. Set a rate here again only when one is actually reported.
  */
-export const BD_KNOWN_WITHDRAWAL: { from: string; to: string | null; mcmPerDay: number } = {
-  from: "2026-12-01",
-  to: null,
-  mcmPerDay: 3.0,
-};
-/** Short label for the reported rate, e.g. "3 mcm/d reported from 1 Dec". */
+export const BD_KNOWN_WITHDRAWAL: { from: string; to: string | null; mcmPerDay: number } | null =
+  null;
+/** How Banatski Dvor withdrawal is counted, for chart and newsletter labels. */
+export const BD_RULE_LABEL = `inferred when short: gap to model demand above ${BD_WITHDRAWAL_THRESHOLD_MCM} mcm/d, max ${MAX_STORAGE_WITHDRAWAL} mcm/d`;
+/** Short label for the reported rate, e.g. "3 mcm/d reported from 1 Dec"; else the rule. */
 export function bdKnownLabel(): string {
   const k = BD_KNOWN_WITHDRAWAL;
+  if (!k) return BD_RULE_LABEL;
   const day = (iso: string) =>
     new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", {
       day: "numeric",
@@ -146,6 +150,7 @@ export function bdKnownLabel(): string {
 /** Reported Banatski Dvor withdrawal for a gas day, mcm/d; null outside the reported window. */
 export function bdKnownWithdrawal(date: string): number | null {
   const k = BD_KNOWN_WITHDRAWAL;
+  if (!k) return null;
   if (date < k.from || (k.to !== null && date > k.to)) return null;
   return k.mcmPerDay;
 }
