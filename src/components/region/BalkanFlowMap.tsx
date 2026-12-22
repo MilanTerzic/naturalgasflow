@@ -269,6 +269,7 @@ export function BalkanFlowMap({
   overlay,
   countryBadges,
   netBadges,
+  initialView,
 }: {
   values: Record<string, LinkValue>;
   selected: string | null;
@@ -283,10 +284,12 @@ export function BalkanFlowMap({
   countryBadges?: Record<string, CountryBadge>;
   /** Second row of tags (net position), keyed by map country name. */
   netBadges?: Record<string, CountryBadge>;
+  /** Starting zoom (k) and top-left corner in map units; defaults to the whole map. */
+  initialView?: { k: number; x: number; y: number };
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
-  const [view, setView] = useState<View>(HOME);
+  const [view, setView] = useState<View>(initialView ?? HOME);
   const [hover, setHover] = useState<{ id: string; x: number; y: number } | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const drag = useRef<{ px: number; py: number; view: View; moved: boolean } | null>(null);

@@ -18,7 +18,7 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright";
 import nodemailer from "nodemailer";
-import { buildEmail, sectionList } from "./email-html.mjs";
+import { buildEmail, sectionList, withImages } from "./email-html.mjs";
 
 const env = (name, required = true) => {
   const value = process.env[name]?.trim();
@@ -158,7 +158,9 @@ async function main() {
       deviceScaleFactor: 2,
       colorScheme: "dark",
     });
-    const pageUrl = `${APP_URL}/newsletter?token=${encodeURIComponent(TOKEN)}&today=${today}`;
+    // record=1 only on production runs: the page then stores today's forecast vintage once.
+    const record = !TEST_TO && !PREVIEW ? "&record=1" : "";
+    const pageUrl = `${APP_URL}/newsletter?token=${encodeURIComponent(TOKEN)}&today=${today}${record}`;
     console.log("Opening newsletter view for rendering.");
     info = await render(page, pageUrl);
     // ENTSOG reads on the hosted app are slow on a cold cache; a second load is warm.
@@ -206,7 +208,9 @@ async function main() {
   } finally {
     await browser.close();
   }
-  if (!images.length) throw new Error("No newsletter sections rendered");
+  // The page-built email carries every figure as HTML; images are optional there.
+  if (!images.length && typeof info.email?.html !== "string")
+    throw new Error("No newsletter sections rendered");
   const imageBytes = images.reduce((sum, im) => sum + im.png.length, 0);
   console.log(`Rendered ${images.length} sections, ${(imageBytes / 1e6).toFixed(1)} MB of images.`);
 
@@ -215,7 +219,13 @@ async function main() {
       ? ` · Net into RS ${info.netIntoSerbia.toFixed(1)} mcm/d`
       : "";
   const ttf = typeof info.ttf === "number" ? ` · TTF €${info.ttf.toFixed(2)}` : "";
-  const subject = `Serbia gas daily · ${today}${net}${ttf}`;
+  // The page builds the email (HTML, text, subject) from its typed brief; older deployments
+  // without it fall back to the screenshot email below.
+  const pageEmail =
+    info.email && typeof info.email.html === "string" && typeof info.email.subject === "string"
+      ? info.email
+      : null;
+  const subject = pageEmail?.subject || `Serbia gas daily · ${today}${net}${ttf}`;
   const notes = [
     info.missing?.length ? `Unavailable at send time: ${info.missing.join(", ")}.` : "",
     info.awaiting?.length ? `No next-day price yet: ${info.awaiting.join(", ")}.` : "",
@@ -223,13 +233,9 @@ async function main() {
   ].filter(Boolean);
   // Data-status notes go to the Actions log only; readers don't see them.
   for (const n of notes) console.log(n);
-  const { html, text } = buildEmail({
-    today,
-    info,
-    notes,
-    images,
-    fallbackSections: FALLBACK_SECTIONS,
-  });
+  const { html, text } = pageEmail
+    ? withImages(pageEmail, images)
+    : buildEmail({ today, info, notes, images, fallbackSections: FALLBACK_SECTIONS });
 
   if (PREVIEW) {
     // Files for the workflow artifact: the email as sent (cid: images) and a browser copy.
