@@ -15,8 +15,9 @@ export function niceRange(lo: number, hi: number, ticks = 4): { min: number; max
   return { min: Math.floor(lo / step) * step, max: Math.ceil(hi / step) * step, step };
 }
 
-export function demandChartSvg(d: DemandOutlook, width = 688, height = 210): string {
-  const pad = { l: 40, r: 40, t: 22, b: 30 };
+export function demandChartSvg(d: DemandOutlook, width = 688, height = 250): string {
+  // Type is sized for phones, which show the 688 px image at about half size.
+  const pad = { l: 46, r: 48, t: 30, b: 46 };
   const w = width - pad.l - pad.r;
   const h = height - pad.t - pad.b;
   const n = d.rows.length;
@@ -38,17 +39,17 @@ export function demandChartSvg(d: DemandOutlook, width = 688, height = 210): str
     const y = yD(v);
     out.push(
       `<line x1="${pad.l}" x2="${pad.l + w}" y1="${y}" y2="${y}" stroke="#223240" stroke-width="1"/>`,
-      `<text x="${pad.l - 6}" y="${y + 4}" text-anchor="end" font-size="10" fill="#A1B2C3" ${font}>${+v.toFixed(1)}</text>`,
+      `<text x="${pad.l - 6}" y="${y + 5}" text-anchor="end" font-size="15" fill="#A1B2C3" ${font}>${+v.toFixed(1)}</text>`,
     );
   }
   if (tR)
     for (let v = tR.min; v <= tR.max + 1e-9; v += tR.step)
       out.push(
-        `<text x="${pad.l + w + 6}" y="${yT(v) + 4}" font-size="10" fill="#60A5FA" ${font}>${+v.toFixed(1)}°</text>`,
+        `<text x="${pad.l + w + 6}" y="${yT(v) + 4}" font-size="15" fill="#60A5FA" ${font}>${+v.toFixed(1)}°</text>`,
       );
   out.push(
-    `<text x="${pad.l - 6}" y="12" text-anchor="end" font-size="10" fill="#2DD4BF" ${font}>mcm/d</text>`,
-    `<text x="${pad.l + w + 6}" y="12" font-size="10" fill="#60A5FA" ${font}>°C</text>`,
+    `<text x="4" y="16" font-size="15" fill="#2DD4BF" ${font}>mcm/d</text>`,
+    `<text x="${pad.l + w + 6}" y="16" font-size="15" fill="#60A5FA" ${font}>°C</text>`,
   );
   d.rows.forEach((r, k) => {
     const label = new Date(`${r.date}T12:00:00Z`).toLocaleDateString("en-GB", {
@@ -57,7 +58,10 @@ export function demandChartSvg(d: DemandOutlook, width = 688, height = 210): str
       timeZone: "UTC",
     });
     out.push(
-      `<text x="${x(k)}" y="${height - 10}" text-anchor="middle" font-size="11" fill="${r.isD1 ? "#F1F5F9" : "#A1B2C3"}" font-weight="${r.isD1 ? 600 : 400}" ${font}>${label}${r.isToday ? " · today" : r.isD1 ? " · D+1" : ""}</text>`,
+      `<text x="${x(k)}" y="${height - 26}" text-anchor="middle" font-size="16" fill="${r.isD1 ? "#F1F5F9" : "#A1B2C3"}" font-weight="${r.isD1 ? 600 : 400}" ${font}>${label}</text>`,
+      r.isToday || r.isD1
+        ? `<text x="${x(k)}" y="${height - 7}" text-anchor="middle" font-size="14" font-weight="600" fill="#2DD4BF" ${font}>${r.isToday ? "today" : "D+1"}</text>`
+        : "",
     );
     if (!ok(r.demand)) return;
     const y = yD(r.demand);
@@ -66,18 +70,18 @@ export function demandChartSvg(d: DemandOutlook, width = 688, height = 210): str
     );
     if (r.isPeak)
       out.push(
-        `<text x="${x(k)}" y="${y - 6}" text-anchor="middle" font-size="11" font-weight="600" fill="#F1F5F9" ${font}>peak ${r.demand.toFixed(1)}</text>`,
+        `<text x="${x(k)}" y="${y - 6}" text-anchor="middle" font-size="17" font-weight="600" fill="#F1F5F9" ${font}>peak ${r.demand.toFixed(1)}</text>`,
       );
     else if (r.isD1)
       out.push(
-        `<text x="${x(k)}" y="${y - 6}" text-anchor="middle" font-size="11" font-weight="600" fill="#F1F5F9" ${font}>${r.demand.toFixed(1)}</text>`,
+        `<text x="${x(k)}" y="${y - 6}" text-anchor="middle" font-size="17" font-weight="600" fill="#F1F5F9" ${font}>${r.demand.toFixed(1)}</text>`,
       );
   });
   if (ok(d.hist7Avg)) {
     const y = yD(d.hist7Avg);
     out.push(
       `<line x1="${pad.l}" x2="${pad.l + w}" y1="${y}" y2="${y}" stroke="#A1B2C3" stroke-width="1" stroke-dasharray="4 3"/>`,
-      `<text x="${pad.l + 4}" y="${y - 4}" font-size="10" fill="#A1B2C3" ${font}>prev. 7-day avg ${d.hist7Avg.toFixed(1)}</text>`,
+      `<text x="${pad.l + 4}" y="${y - 4}" font-size="15" fill="#A1B2C3" ${font}>prev. 7-day avg ${d.hist7Avg.toFixed(1)}</text>`,
     );
   }
   if (tR) {

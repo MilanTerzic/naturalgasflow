@@ -11,7 +11,9 @@
 
 import type {
   Badge,
+  BookingTracker,
   Brief,
+  MonthlyCapacity,
   BriefSectionId,
   DemandRow,
   HubRow,
@@ -95,11 +97,11 @@ const BADGE_COLOR: Record<Badge, string> = {
 const badge = (b: Badge) =>
   `<span style="display:inline-block;font-size:9px;line-height:12px;letter-spacing:.6px;font-weight:600;color:${BADGE_COLOR[b]};border:1px solid ${BADGE_COLOR[b]};border-radius:3px;padding:0 3px;">${b}</span>`;
 
-const td = (style = "") => `style="color:${C.text};${style}"`;
+const td = (style = "") => `style="${style}"`;
 const th = (label: string, align: "left" | "right" = "right", extra = "", cls = "c") =>
   `<td class="${cls}" align="${align}" ${td(`font-size:10px;letter-spacing:.6px;text-transform:uppercase;color:${C.muted};padding:4px 6px;border-bottom:1px solid ${C.border};${extra}`)}>${label}</td>`;
 const cell = (html: string, align: "left" | "right" = "right", extra = "", cls = "c") =>
-  `<td class="${cls}" align="${align}" ${td(`font-size:13px;padding:6px;${NUM}border-bottom:1px solid ${C.border};${extra}`)}>${html}</td>`;
+  `<td class="${cls}" align="${align}" ${td(`font-size:13px;padding:6px;border-bottom:1px solid ${C.border};${extra}`)}>${html}</td>`;
 const table = (rows: string, extra = "") =>
   `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;${extra}">${rows}</table>`;
 const muted = (s: string, size = 11) => `<span style="color:${C.muted};font-size:${size}px;">${s}</span>`;
@@ -125,7 +127,7 @@ function tempShade(t: number | null) {
 
 function sectionHeader(n: number, title: string, right = "") {
   return `<tr><td style="padding:22px 16px 8px;" bgcolor="${C.bg}">${table(
-    `<tr><td ${td(`font-size:15px;font-weight:600;`)}><span style="color:${C.accent};${NUM}margin-right:8px;">${String(n).padStart(2, "0")}</span>${e(title)}</td><td align="right" ${td(`font-size:11px;color:${C.muted};`)}>${right}</td></tr>`,
+    `<tr><td ${td(`font-size:15px;font-weight:600;`)}><span style="color:${C.accent};margin-right:8px;">${String(n).padStart(2, "0")}</span>${e(title)}</td><td align="right" ${td(`font-size:11px;color:${C.muted};`)}>${right}</td></tr>`,
   )}</td></tr>`;
 }
 const body = (html: string) => `<tr><td class="wrap" style="padding:0 16px;" bgcolor="${C.bg}">${html}</td></tr>`;
@@ -138,10 +140,10 @@ function kpiCard(k: KpiCard) {
   const value = ok(k.value) ? k.value.toFixed(k.digits) : "—";
   const delta =
     ok(k.delta) || ok(k.deltaPct)
-      ? `<div ${td(`font-size:12px;color:${C.muted};${NUM}margin-top:2px;`)}>${arrow(k.delta ?? k.deltaPct)}${ok(k.delta) ? `${sgn(k.delta, k.deltaDigits)}${k.deltaUnit}` : ""}${ok(k.deltaPct) ? ` (${pct(k.deltaPct)})` : ""} ${e(k.deltaLabel)}</div>`
+      ? `<div ${td(`font-size:12px;color:${C.muted};margin-top:2px;`)}>${arrow(k.delta ?? k.deltaPct)}${ok(k.delta) ? `${sgn(k.delta, k.deltaDigits)}${k.deltaUnit}` : ""}${ok(k.deltaPct) ? ` (${pct(k.deltaPct)})` : ""} ${e(k.deltaLabel)}</div>`
       : `<div ${td(`font-size:12px;color:${C.muted};margin-top:2px;`)}>&nbsp;</div>`;
   return `<div ${td(`font-size:11px;color:${C.muted};`)}>${e(k.label)}</div>
-<div ${td(`font-size:26px;line-height:32px;font-weight:600;${NUM}`)}>${value} <span style="font-size:12px;font-weight:400;color:${C.muted};">${e(k.unit)}</span></div>
+<div ${td(`font-size:26px;line-height:32px;font-weight:600;`)}>${value} <span style="font-size:12px;font-weight:400;color:${C.muted};">${e(k.unit)}</span></div>
 ${delta}
 <div ${td(`font-size:11px;color:${C.muted};margin-top:4px;`)}>${badge(k.badge)} ${e(k.sub)}</div>`;
 }
@@ -194,7 +196,7 @@ function stats(items: Array<[string, string]>) {
     `<tr>${items
       .map(
         ([label, value]) =>
-          `<td width="${w}%" valign="top" ${td(`padding:8px 6px 0;`)}><div style="font-size:10px;letter-spacing:.6px;text-transform:uppercase;color:${C.muted};">${label}</div><div style="font-size:15px;font-weight:600;${NUM}">${value}</div></td>`,
+          `<td width="${w}%" valign="top" ${td(`padding:8px 6px 0;`)}><div style="font-size:10px;letter-spacing:.6px;text-transform:uppercase;color:${C.muted};">${label}</div><div style="font-size:15px;font-weight:600;">${value}</div></td>`,
       )
       .join("")}</tr>`,
   );
@@ -212,21 +214,105 @@ function storageRow(s: StorageSiteView, unit: "mcm" | "%") {
   return `<tr>${cell(`<b>${e(s.label)}</b><br>${muted(`${e(s.source)} · ${dm(s.date)}`, 10)}`, "left")}${cell(unit === "mcm" ? fx(s.stock, 0) : "—")}${cell(ok(s.pctFull) ? `${s.pctFull.toFixed(1)}%` : "—")}${cell(unit === "mcm" ? sgn(s.weekChange, 0) : `${sgn(s.weekChange, 1)} pp`)}${cell(ok(s.withdrawal) ? fx(s.withdrawal, 2) : "—")}${cell(`<span style="color:${C.accent};letter-spacing:-1px;">${sparkline(s.spark)}</span>`, "right", "", "c hm")}${cell(badge(s.badge), "right")}</tr>`;
 }
 
+/** Cell shading for booked volumes: card colour towards the accent, by share of the max. */
+function heat(share: number, reverse = false) {
+  const t = Math.max(0, Math.min(1, share)) * 0.75 + 0.15;
+  const [r, g, b2] = reverse ? [0x7c, 0x3a, 0xed] : [0x0f, 0x76, 0x6e];
+  const mix = (a: number, z: number) => Math.round(a + (z - a) * t);
+  return `#${[mix(0x11, r), mix(0x1b, g), mix(0x25, b2)].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** RBP day-ahead tracker: lines × gas days, every point's flow direction on both sides. */
+function trackerTable(t: BookingTracker) {
+  const dayHead = (d: string) => {
+    const n = new Date(`${d}T12:00:00Z`).getUTCDate();
+    const tag = d === t.today ? "T" : d === t.deliveryDay ? "D+1" : "";
+    const pending = d === t.deliveryDay && t.d1Status !== "published";
+    return th(
+      `${n}${tag ? `<br><span style="color:${pending ? C.warn : C.accent};">${tag}</span>` : ""}`,
+      "right",
+      `width:${Math.floor(62 / t.days.length)}%;font-size:10px;`,
+    );
+  };
+  const rows = t.lines
+    .map((l) => {
+      const label = `<b>${e(l.point)}</b> <span style="color:${l.reverse ? "#C4B5FD" : C.temp};">${e(l.direction)}${l.reverse ? " ↩" : ""}</span><br>${muted(`<span class="hm">${e(l.tso)}${l.side ? " · " : ""}</span>${l.side ? `${l.side} side` : `<span class="sm">${e(l.tso)}</span>`}`, 10)}`;
+      const vals = l.values
+        .map((v) =>
+          ok(v) && v > 0
+            ? `<td class="tv" align="right" bgcolor="${heat(v / (t.max || 1), l.reverse)}" style="font-size:11px;padding:6px 2px;border-bottom:1px solid ${C.border};">${v.toFixed(2)}</td>`
+            : `<td class="tv" align="right" style="font-size:11px;padding:6px 2px;border-bottom:1px solid ${C.border};color:#3B4B5B;">·</td>`,
+        )
+        .join("");
+      return `<tr>${cell(label, "left", "font-size:12px;line-height:15px;")}${vals}</tr>`;
+    })
+    .join("");
+  const total = `<tr>${cell("<b>Total booked</b>", "left", `border-top:1px solid ${C.muted};font-size:12px;`)}${t.totals
+    .map((v) => `<td class="tv" align="right" style="font-size:11px;padding:6px 2px;border-top:1px solid ${C.muted};border-bottom:1px solid ${C.border};">${v > 0 ? `<b>${v.toFixed(2)}</b>` : muted("·")}</td>`)
+    .join("")}</tr>`;
+  const status =
+    t.d1Status === "pending"
+      ? ` D+1 (${d2(t.deliveryDay)}) results not yet published.`
+      : t.d1Status === "unavailable"
+        ? ` D+1 results could not be read.`
+        : "";
+  return (
+    `<div style="height:14px;line-height:14px;font-size:0;">&nbsp;</div>` +
+    `<div style="font-size:11px;letter-spacing:.6px;text-transform:uppercase;color:${C.muted};font-weight:600;margin-bottom:2px;">Daily bookings tracker · RBP day-ahead · mcm/d</div>` +
+    (t.failed.length
+      ? `<div style="font-size:12px;color:${C.warn};margin:2px 0 4px;">RBP could not be read for ${e(t.failed.join(", "))}: bookings there are unknown, not zero.</div>`
+      : "") +
+    table(`<tr>${th("Point · side", "left")}${t.days.map(dayHead).join("")}</tr>${rows}${total}`) +
+    note(
+      `· = no daily booking. Each border side is its own auction; a bundled product shows on both sides, the total counts each point and direction once (larger side). Within-day auctions and long-term contracts are not included.${status}`,
+    )
+  );
+}
+
+/** Capacity booked in RBP monthly auctions; only borders with a booking are listed. */
+function monthlyTable(m: MonthlyCapacity) {
+  const latest = m.months[m.months.length - 1];
+  const showPrem = m.lines.some((l) => l.premium != null);
+  const rows = m.lines
+    .map(
+      (l) =>
+        `<tr>${cell(`<b>${e(l.label)}</b>${l.sub ? `<br>${muted(e(l.sub), 10)}` : ""}`, "left", "font-size:12px;line-height:15px;")}${m.months
+          .map((mo) => {
+            const v = l.byMonth[mo.key];
+            return cell(ok(v) && v > 0 ? `<b>${v.toFixed(2)}</b>` : muted("·"), "right", "font-size:12px;");
+          })
+          .join("")}${showPrem ? cell(l.premium == null ? muted("·") : l.premium === 0 ? "reserve" : `+${l.premium.toFixed(1)}%`, "right", `font-size:11px;color:${C.muted};`) : ""}</tr>`,
+    )
+    .join("");
+  return (
+    `<div style="height:14px;line-height:14px;font-size:0;">&nbsp;</div>` +
+    `<div style="font-size:11px;letter-spacing:.6px;text-transform:uppercase;color:${C.muted};font-weight:600;margin-bottom:2px;">Monthly bookings · RBP monthly auctions · mcm/d</div>` +
+    (m.incomplete?.length
+      ? `<div style="font-size:12px;color:${C.warn};margin:2px 0 4px;">RBP could not be read for ${e(m.incomplete.join(", "))}: monthly bookings may be incomplete.</div>`
+      : "") +
+    (m.lines.length ? table(
+      `<tr>${th("Point · side", "left")}${m.months.map((mo) => th(e(mo.label))).join("")}${showPrem ? th(`Prem. ${e(latest.label)}`) : ""}</tr>${rows}`,
+    ) : "") +
+    note("Allocated capacity in force for the whole month; only borders with a booking. Premium = clearing price over reserve.")
+  );
+}
+
 // ------------------------------------------------------------------ email
 
 export interface EmailOptions {
   /** Signed-in dashboard (no newsletter token). */
   dashboardUrl: string | null;
   /** cid images the sender attaches; a missing one is simply left out. */
-  images: { demandChart: boolean; map: boolean; bookings?: boolean };
+  images: { demandChart: boolean; map: boolean };
 }
 
 export function renderEmail(b: Brief, opt: EmailOptions): { html: string; text: string } {
   const has = (id: BriefSectionId) => b.sections.find((s) => s.id === id);
-  const parts: string[] = [];
+  // Sections are rendered by id and emitted in the brief's order (b.sections).
+  const built = new Map<BriefSectionId, string>();
   const section = (id: BriefSectionId, html: () => string, right = "") => {
     const s = has(id);
-    if (s) parts.push(sectionHeader(s.n, s.title, right) + body(html()));
+    if (s) built.set(id, sectionHeader(s.n, s.title, right) + body(html()));
   };
 
   // 01 snapshot
@@ -394,23 +480,11 @@ export function renderEmail(b: Brief, opt: EmailOptions): { html: string; text: 
           ? `${image("map-flows", `Physical gas flows around Serbia, gas day ${dm(f.net.day)}`, 560)}<div style="height:8px;line-height:8px;font-size:0;">&nbsp;</div>`
           : "") +
         table(head + rows + net) +
-        (opt.images.bookings
-          ? `<div style="height:10px;line-height:10px;font-size:0;">&nbsp;</div>${image("bookings", `RBP daily bookings tracker, last 7 gas days and ${dm(b.dates.deliveryDay)}, and monthly capacity bookings, Serbian points, both sides, mcm/d`)}`
-          : "") +
-        (!opt.images.bookings && b.monthly && b.monthly.lines.length
-          ? `<div style="margin-top:10px;">${table(
-              `<tr>${th("Monthly capacity on RBP", "left")}${b.monthly.months.map((m) => th(m.label)).join("")}</tr>` +
-                b.monthly.lines
-                  .map(
-                    (l) =>
-                      `<tr>${cell(`${e(l.label)}`, "left", "font-size:12px;")}${b.monthly!.months.map((m) => cell(ok(l.byMonth[m.key]) ? l.byMonth[m.key]!.toFixed(2) : muted("·"), "right", "font-size:12px;")).join("")}</tr>`,
-                  )
-                  .join(""),
-            )}</div>`
-          : "") +
         note(
-          `mcm/d, ENTSOG physical flow on gas day ${dm(f.net.day)}${b.dates.flowComplete ? "" : " (incomplete)"}; vs 7d = deviation from the 7 days before. Booked and Util. = firm booked and flow as % of firm technical capacity. D+1 DA = RBP day-ahead capacity for ${dm(b.dates.deliveryDay)} (larger side); "none" means no daily auction booking, not no supply. Each border counted once.`,
-        )
+          `mcm/d, ENTSOG physical flow on gas day ${dm(f.net.day)}${b.dates.flowComplete ? "" : " (incomplete)"}; vs 7d = deviation from the 7 days before. Booked and Util. = firm booked and flow as % of firm technical capacity. D+1 DA = RBP day-ahead capacity for ${dm(b.dates.deliveryDay)} (larger side); "none" means no daily auction booking, not no supply.`,
+        ) +
+        (b.tracker ? trackerTable(b.tracker) : "") +
+        (b.monthly && (b.monthly.lines.length || b.monthly.incomplete?.length) ? monthlyTable(b.monthly) : "")
       );
     },
     `gas day ${dm(b.flows.net.day)} · mcm/d`,
@@ -499,19 +573,19 @@ export function renderEmail(b: Brief, opt: EmailOptions): { html: string; text: 
 <meta name="supported-color-schemes" content="dark">
 <title>${e(b.subject)}</title>
 <!--[if mso]><style>table,td,div,p,a,span{font-family:Segoe UI,Arial,sans-serif !important;}</style><![endif]-->
-<style>@media (max-width:480px){.kpi{max-width:49% !important;min-width:0 !important;}.hm{display:none !important;}.c{padding:5px 3px !important;}.wrap{padding-left:10px !important;padding-right:10px !important;}}</style>
+<style>@media (max-width:480px){.kpi{max-width:49% !important;min-width:0 !important;}.hm{display:none !important;}.c{padding:5px 3px !important;}.tv{font-size:10px !important;padding:5px 1px !important;}.sm{display:inline !important;}.wrap{padding-left:10px !important;padding-right:10px !important;}}</style>
 </head>
 <body style="margin:0;padding:0;background:${C.bg};" bgcolor="${C.bg}">
 <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:${C.bg};">${e(b.preheader)}&#8199;&#65279;&#847;&#8199;&#65279;&#847;&#8199;&#65279;&#847;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.bg}" style="background:${C.bg};"><tr><td align="center" bgcolor="${C.bg}">
 <!--[if mso]><table role="presentation" width="${EMAIL_WIDTH}" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
-<table role="presentation" width="${EMAIL_WIDTH}" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.bg}" style="max-width:${EMAIL_WIDTH}px;width:100%;background:${C.bg};font-family:${FONT};color:${C.text};">
+<table role="presentation" width="${EMAIL_WIDTH}" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.bg}" style="max-width:${EMAIL_WIDTH}px;width:100%;background:${C.bg};font-family:${FONT};color:${C.text};font-variant-numeric:tabular-nums;">
 <tr><td style="padding:22px 16px 4px;" bgcolor="${C.bg}">
 <div ${td(`font-size:12px;letter-spacing:3px;font-weight:700;color:${C.accent};`)}>SERBIA GAS DAILY</div>
 <div ${td(`font-size:22px;line-height:28px;font-weight:600;margin-top:2px;`)}>${e(longDate(b.dates.publication))}</div>
 <div ${td(`font-size:12px;color:${C.muted};margin-top:4px;`)}>${dates.map(e).join(" &nbsp;·&nbsp; ")}</div>
 </td></tr>
-${parts.join("\n")}
+${b.sections.map((x) => built.get(x.id) ?? "").join("\n")}
 <tr><td style="padding:26px 16px 8px;" bgcolor="${C.bg}">${button}</td></tr>
 <tr><td style="padding:8px 16px 24px;" bgcolor="${C.bg}">
 ${b.dataStatus.length ? `<div ${td(`font-size:11px;color:${C.warn};margin-bottom:6px;`)}>Data status: ${e(b.dataStatus.join("; "))}.</div>` : ""}
@@ -565,6 +639,30 @@ export function renderText(b: Brief): string {
     for (const l of b.balance.lines) L.push(`${l.label.padEnd(30)} ${fx(l.value, 2).padStart(7)}  [${l.badge}]`);
     L.push(`MET nominations KKD1: ${fx(b.balance.huNominated, 2)} · KKD1 day-ahead booked: ${b.balance.huDayAheadStatus === "published" ? fx(b.balance.huDayAheadBooked, 2) : b.balance.huDayAheadStatus}`);
   }
+  if (has("flows")) {
+    head("flows");
+    for (const r of b.flows.rows)
+      L.push(`${r.label} ${r.direction}: ${fx(r.flow, 2)} (${sgn(r.dev, 2)} vs 7d) · util ${ok(r.utilPct) ? `${Math.round(r.utilPct)}%` : "—"} · D+1 DA ${r.d1.status === "booked" ? fx(r.d1.mcm, 2) : r.d1.status}`);
+    L.push(`Net into Serbia: ${fx(b.flows.net.net, 2)} (${sgn(b.flows.net.change, 2)} vs 7d), gas day ${dm(b.flows.net.day)}`);
+    if (b.tracker) {
+      L.push(`Daily bookings (RBP day-ahead), ${b.tracker.days.map(d2).join(" | ")}:`);
+      for (const l of b.tracker.lines.filter((x) => x.values.some((v) => ok(v) && v > 0)))
+        L.push(`  ${l.point} ${l.direction} (${l.tso}): ${l.values.map((v) => (ok(v) && v > 0 ? v.toFixed(2) : "·")).join(" | ")}`);
+      L.push(`  Total: ${b.tracker.totals.map((v) => (v > 0 ? v.toFixed(2) : "·")).join(" | ")}`);
+    }
+    if (b.monthly?.lines.length) {
+      L.push(`Monthly bookings (RBP), ${b.monthly.months.map((m) => m.label).join(" | ")}:`);
+      for (const l of b.monthly.lines)
+        L.push(`  ${l.label}${l.sub ? ` (${l.sub})` : ""}: ${b.monthly.months.map((m) => (ok(l.byMonth[m.key]) ? l.byMonth[m.key]!.toFixed(2) : "·")).join(" | ")}`);
+    }
+  }
+  if (has("storage")) {
+    head("storage");
+    for (const s of b.storage.serbian.sites.filter((x) => ok(x.stock)))
+      L.push(`${s.label}: ${fx(s.stock, 0)} mcm (${sgn(s.weekChange, 0)} w/w) [${s.badge}]`);
+    for (const s of b.storage.regional.filter((x) => ok(x.pctFull)))
+      L.push(`${s.label}: ${s.pctFull!.toFixed(1)}% (${sgn(s.weekChange, 1)} pp w/w)`);
+  }
   if (has("delivered")) {
     head("delivered");
     for (const r of b.delivered.rows)
@@ -576,19 +674,6 @@ export function renderText(b: Brief): string {
     for (const h of b.hubs.rows.filter((x) => ok(x.price)))
       L.push(`${h.hub.padEnd(7)} ${h.date ? d2(h.date) : "—"} ${fx(h.price, 2)}${h.provisional ? " prov." : ""} (${sgn(h.change, 2)} d/d${h.hub === "TTF" ? "" : `, ${sgn(h.spreadTtf, 2)} vs TTF`})`);
     for (const s of b.hubs.spreads) L.push(`${s.label}: ${sgn(s.value, 2)} (${d2(s.date)})`);
-  }
-  if (has("flows")) {
-    head("flows");
-    for (const r of b.flows.rows)
-      L.push(`${r.label} ${r.direction}: ${fx(r.flow, 2)} (${sgn(r.dev, 2)} vs 7d) · util ${ok(r.utilPct) ? `${Math.round(r.utilPct)}%` : "—"} · D+1 DA ${r.d1.status === "booked" ? fx(r.d1.mcm, 2) : r.d1.status}`);
-    L.push(`Net into Serbia: ${fx(b.flows.net.net, 2)} (${sgn(b.flows.net.change, 2)} vs 7d), gas day ${dm(b.flows.net.day)}`);
-  }
-  if (has("storage")) {
-    head("storage");
-    for (const s of b.storage.serbian.sites.filter((x) => ok(x.stock)))
-      L.push(`${s.label}: ${fx(s.stock, 0)} mcm (${sgn(s.weekChange, 0)} w/w) [${s.badge}]`);
-    for (const s of b.storage.regional.filter((x) => ok(x.pctFull)))
-      L.push(`${s.label}: ${s.pctFull!.toFixed(1)}% (${sgn(s.weekChange, 1)} pp w/w)`);
   }
   if (has("arbitrage")) {
     head("arbitrage");

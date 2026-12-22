@@ -97,3 +97,46 @@ export function fixtureParts() {
   );
   return { demand, balance, delivered, hubs, flows, net, storage, transit, quality };
 }
+
+import { bookingTracker } from "../../src/lib/newsletter/brief.ts";
+
+const KKD1 = "Kiskundorozsma (HU) / Kiskundorozsma (RS)";
+const VP = "Serbia Virtual Point Gastrans";
+const short = (p) =>
+  p.startsWith("Kireevo") ? "Kireevo" : p === "Kiskundorozsma 2" ? "Kiskundorozsma 2" : p.startsWith("Serbia") ? "Serbia VP" : p.startsWith("Kalotina") ? "Kalotina" : "Kiskundorozsma 1";
+
+/** RBP day-ahead tracker shaped like the 16–23 Dec picture (D+1 still pending). */
+export function fixtureTracker(d1Status = "pending") {
+  const days = Array.from({ length: 8 }, (_, k) => day(k - 6));
+  const bookings = [
+    ...days.slice(0, 7).map((d) => ({ day: d, tso: "FGSZ", point: KKD1, direction: "HU→RS (flow)", reverse: false, mcm: 0.73 })),
+    ...days.slice(0, 7).map((d, k) => ({ day: d, tso: "Transportgas Srbija", point: VP, direction: "Gastrans→Transportgas (flow)", reverse: false, mcm: k > 4 ? 0.1 : 0.09 })),
+    { day: days[0], tso: "FGSZ", point: "Kiskundorozsma 2", direction: "RS→HU (flow)", reverse: false, mcm: 0.06 },
+    { day: days[2], tso: "FGSZ", point: "Kiskundorozsma 2", direction: "RS→HU (flow)", reverse: false, mcm: 0.11 },
+  ];
+  const defaults = [
+    ["Bulgartransgaz", "Kireevo (BG) / Zaychar (RS)", "BG→RS (flow)"],
+    ["Gastrans", "Kireevo (BG) / Zaychar (RS)", "BG→RS (flow)"],
+    ["Gastrans", "Kiskundorozsma 2", "RS→HU (flow)"],
+    ["FGSZ", "Kiskundorozsma 2", "RS→HU (flow)"],
+    ["Gastrans", VP, "Gastrans→Transportgas (flow)"],
+    ["Transportgas Srbija", VP, "Gastrans→Transportgas (flow)"],
+    ["Bulgartransgaz", "Kalotina (BG)/Dimitrovgrad (RS)", "BG→RS (flow)"],
+    ["Transportgas Srbija", "Kalotina (BG)/Dimitrovgrad (RS)", "BG→RS (flow)"],
+    ["FGSZ", KKD1, "HU→RS (flow)"],
+    ["Transportgas Srbija", KKD1, "HU→RS (flow)"],
+  ].map(([tso, point, direction]) => ({ tso, point, direction }));
+  return bookingTracker({
+    days,
+    today: TODAY,
+    deliveryDay: D1,
+    d1Status,
+    failed: [],
+    defaults,
+    bookings,
+    shortPoint: short,
+    sideOf: (tso, point) => (point.startsWith("Serbia") ? null : tso === "Bulgartransgaz" ? "BG" : tso === "FGSZ" ? "HU" : "RS"),
+    pointOrder: ["Kireevo", "Kiskundorozsma 2", "Kalotina", "Kiskundorozsma 1"],
+    tsoOrder: ["Bulgartransgaz", "Gastrans", "FGSZ", "Transportgas Srbija"],
+  });
+}
