@@ -161,3 +161,16 @@ test("email: chart screenshots go to the end of their own section, in section or
   assert.ok(at("cid:gas-to-power") > at("Market news"));
   assert.match(html, />09</); // news section shown for gas-to-power alone
 });
+
+test("email: monthly bookings cells are heat-shaded like the daily tracker", () => {
+  const { html } = render(
+    make({
+      monthly: {
+        months: [{ key: "2026-12", label: "Dec" }, { key: "2027-01", label: "Jan" }],
+        lines: [{ label: "Kireevo BG→RS", byMonth: { "2026-12": 2.77, "2027-01": null } }],
+      },
+    }),
+  );
+  const row = html.slice(html.indexOf("Monthly bookings · RBP"));
+  assert.match(row, /<td class="tv" align="right" bgcolor="#[0-9a-f]{6}"[^>]*><b>2\.77<\/b>/);
+});
