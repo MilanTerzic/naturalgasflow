@@ -113,23 +113,25 @@ async function fetchPoint(
     { property: "CapacityValidFromUTC", comparison: "lt", value: `${to}T00:00:00` },
     { property: "CapacityValidToUTC", comparison: "gt", value: `${from}T00:00:00` },
   ];
-  const rows: RbpApiRow[] = [];
-  for (const product of RBP_PRODUCTS) {
-    try {
-      rows.push(
-        ...(await fetchAll([
+  // Products are read in parallel: with retries, sequential reads of a point that keeps
+  // timing out would exceed the newsletter's 3-minute RBP deadline (4 × ~50 s).
+  const perProduct = await Promise.all(
+    RBP_PRODUCTS.map(async (product) => {
+      try {
+        return await fetchAll([
           ...window,
           { property: "ProductType", comparison: "eq", value: product },
-        ])),
-      );
-    } catch (err) {
-      failed.add(product);
-      warnings.push(
-        `RBP ${point} ${product}: ${err instanceof Error ? err.message : "unavailable"}`,
-      );
-    }
-  }
-  return rows;
+        ]);
+      } catch (err) {
+        failed.add(product);
+        warnings.push(
+          `RBP ${point} ${product}: ${err instanceof Error ? err.message : "unavailable"}`,
+        );
+        return [] as RbpApiRow[];
+      }
+    }),
+  );
+  return perProduct.flat();
 }
 
 /**
