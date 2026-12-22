@@ -1254,6 +1254,18 @@ function Newsletter({ today, token, record }: { today: string; token: string; re
       months: months.map((m) => ({ key: m, label: monthName(m).split(" ")[0].slice(0, 3) })),
       lines: d.lines
         .filter((l: MonthlyBookingLine) => months.some((m) => (l.byMonth[m] ?? 0) > 0))
+        // Same row order as the daily tracker: by point, flow before reverse, sides in flow order.
+        .sort((a: MonthlyBookingLine, b: MonthlyBookingLine) => {
+          const rank = (p: string) => {
+            const i = BOOKING_POINT_ORDER.findIndex((x) => shortPoint(p).startsWith(x));
+            return i < 0 ? BOOKING_POINT_ORDER.length : i;
+          };
+          return (
+            rank(a.point) - rank(b.point) ||
+            Number(a.reverse) - Number(b.reverse) ||
+            BOOKING_TSO_ORDER.indexOf(a.tso) - BOOKING_TSO_ORDER.indexOf(b.tso)
+          );
+        })
         .map((l: MonthlyBookingLine) => ({
           label: `${shortPoint(l.point)} ${l.direction.replace(" (flow)", "").replace(" (reverse)", " ↩")}`,
           sub: `${l.tso}${l.side ? ` · ${l.side} side` : ""}`,
