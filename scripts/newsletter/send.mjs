@@ -12,9 +12,10 @@
 //
 // Env: APP_URL, NEWSLETTER_TOKEN, NEWSLETTER_TO (comma-separated), NEWSLETTER_FROM (Resend only)
 // Delivery: SMTP_HOST + SMTP_USER + SMTP_PASSWORD (e.g. Gmail app password), else RESEND_API_KEY.
-// Optional: TEST_TO (send only there, not recorded), FORCE=true (ignore window and sent record)
+// Optional: TEST_TO (send only there, not recorded), FORCE=true (ignore window and sent record),
+//   PREVIEW=true (render only: writes ./preview/ for the workflow artifact, sends nothing)
 // GitHub: GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_OUTPUT (set by Actions)
-import { appendFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright";
 import nodemailer from "nodemailer";
 import { buildEmail, sectionList } from "./email-html.mjs";
@@ -34,6 +35,8 @@ const RESEND_API_KEY = USE_SMTP ? "" : env("RESEND_API_KEY");
 const FROM = USE_SMTP ? `Serbia Gas Daily <${SMTP_USER}>` : env("NEWSLETTER_FROM");
 const TEST_TO = env("TEST_TO", false);
 const FORCE = env("FORCE", false) === "true";
+// Preview renders like a test run and stops before any email is sent or recorded.
+const PREVIEW = env("PREVIEW", false) === "true";
 const RECIPIENTS = (TEST_TO || env("NEWSLETTER_TO"))
   .split(/[,;\s]+/)
   .map((s) => s.trim())
@@ -136,11 +139,11 @@ async function render(page, url) {
 async function main() {
   const now = belgradeNow();
   const today = now.day;
-  if (!FORCE && !TEST_TO && (now.minutes < WINDOW_FROM || now.minutes >= SEND_DEADLINE)) {
+  if (!FORCE && !TEST_TO && !PREVIEW && (now.minutes < WINDOW_FROM || now.minutes >= SEND_DEADLINE)) {
     console.log(`Outside the send window (${now.minutes} min Belgrade); nothing to do.`);
     return;
   }
-  if (!FORCE && !TEST_TO && (await alreadySent(today))) {
+  if (!FORCE && !TEST_TO && !PREVIEW && (await alreadySent(today))) {
     console.log(`Today's issue (${today}) was already sent; skipping.`);
     return;
   }
@@ -160,19 +163,19 @@ async function main() {
     info = await render(page, pageUrl);
     // ENTSOG reads on the hosted app are slow on a cold cache; a second load is warm.
     // Only reload when there is still time to finish before the cut-off.
-    if (info.missing?.length && (FORCE || TEST_TO || belgradeNow().minutes < WAIT_UNTIL)) {
+    if (info.missing?.length && (FORCE || TEST_TO || PREVIEW || belgradeNow().minutes < WAIT_UNTIL)) {
       console.log(`Missing after first load: ${info.missing.join(", ")}; loading once more.`);
       const second = await render(page, pageUrl);
       if ((second.missing?.length ?? 0) <= info.missing.length) info = second;
     }
     // Send only once the D+1 daily booking picture is final (the page reports it in waitFor).
-    while (info.waitFor?.length && !FORCE && !TEST_TO && belgradeNow().minutes < WAIT_UNTIL) {
+    while (info.waitFor?.length && !FORCE && !TEST_TO && !PREVIEW && belgradeNow().minutes < WAIT_UNTIL) {
       console.log(`Waiting for: ${info.waitFor.join(", ")}`);
       await sleep(POLL_MS);
       info = await render(page, pageUrl);
     }
     // Hold until 18:30, then reload once so the issue carries the latest RBP picture.
-    if (!FORCE && !TEST_TO && belgradeNow().minutes < SEND_NOT_BEFORE) {
+    if (!FORCE && !TEST_TO && !PREVIEW && belgradeNow().minutes < SEND_NOT_BEFORE) {
       while (belgradeNow().minutes < SEND_NOT_BEFORE) await sleep(15_000);
       console.log("18:30 reached; reloading for the latest RBP results.");
       info = await render(page, pageUrl);
@@ -228,6 +231,33 @@ async function main() {
     fallbackSections: FALLBACK_SECTIONS,
   });
 
+  if (PREVIEW) {
+    // Files for the workflow artifact: the email as sent (cid: images) and a browser copy.
+    const dir = new URL("./preview/", import.meta.url);
+    mkdirSync(dir, { recursive: true });
+    for (const { id, png } of images) writeFileSync(new URL(`${id}.png`, dir), png);
+    writeFileSync(new URL("email.html", dir), html);
+    writeFileSync(new URL("email-browser.html", dir), html.replace(/src="cid:([^"]+)"/g, 'src="$1.png"'));
+    writeFileSync(new URL("email.txt", dir), text);
+    writeFileSync(
+      new URL("summary.json", dir),
+      JSON.stringify(
+        {
+          subject,
+          htmlBytes: Buffer.byteLength(html),
+          textBytes: Buffer.byteLength(text),
+          images: images.map(({ id, png }) => ({ id, bytes: png.length })),
+          imageBytes,
+          notes,
+        },
+        null,
+        2,
+      ),
+    );
+    console.log(`Preview written (${images.length} images); nothing sent.`);
+    return;
+  }
+
   const port = Number(env("SMTP_PORT", false) || 465);
   const transport = USE_SMTP
     ? nodemailer.createTransport({
@@ -241,7 +271,7 @@ async function main() {
       })
     : null;
   // Hard cut-off: a slow page build or a late GitHub schedule must not send after 20:00.
-  if (!FORCE && !TEST_TO && belgradeNow().minutes >= SEND_DEADLINE) {
+  if (!FORCE && !TEST_TO && !PREVIEW && belgradeNow().minutes >= SEND_DEADLINE) {
     console.log("20:00 Belgrade passed before the issue was ready; not sending today.");
     return;
   }
