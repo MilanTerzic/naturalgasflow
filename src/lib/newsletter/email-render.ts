@@ -304,6 +304,8 @@ export interface EmailOptions {
   dashboardUrl: string | null;
   /** cid images the sender attaches; a missing one is simply left out. */
   images: { demandChart: boolean; map: boolean };
+  /** Further chart screenshots per section (cid ids the sender attaches), shown at its end. */
+  extraImages?: Partial<Record<BriefSectionId, Array<{ id: string; alt: string }>>>;
 }
 
 export function renderEmail(b: Brief, opt: EmailOptions): { html: string; text: string } {
@@ -312,7 +314,10 @@ export function renderEmail(b: Brief, opt: EmailOptions): { html: string; text: 
   const built = new Map<BriefSectionId, string>();
   const section = (id: BriefSectionId, html: () => string, right = "") => {
     const s = has(id);
-    if (s) built.set(id, sectionHeader(s.n, s.title, right) + body(html()));
+    const extra = (opt.extraImages?.[id] ?? [])
+      .map((x) => `<div style="height:12px;line-height:12px;font-size:0;">&nbsp;</div>${image(x.id, x.alt)}`)
+      .join("");
+    if (s) built.set(id, sectionHeader(s.n, s.title, right) + body(html() + extra));
   };
 
   // 01 snapshot

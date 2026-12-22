@@ -7,9 +7,8 @@ import {
   type CountryBadge,
   type MapLayers,
 } from "@/components/region/BalkanFlowMap";
-import {
-  BANATSKI_DVOR_CAPACITY_MCM,
-} from "@/components/dashboard/HuStorageChart";
+import { BANATSKI_DVOR_CAPACITY_MCM, HuStoragePanel } from "@/components/dashboard/HuStorageChart";
+import { NewsletterArbAnalytics } from "@/components/arbitrage/NewsletterArbAnalytics";
 import { useHuStorage } from "@/lib/gas/use-hu-storage";
 import { fetchTariffFx } from "@/lib/data/fx.functions";
 import { fetchAgsiStorage } from "@/lib/data/agsi.functions";
@@ -124,6 +123,9 @@ import {
 } from "@/lib/region/registry";
 import { serbiaBalance } from "@/lib/region/serbia-balance";
 
+import { Area, Bar, CartesianGrid, Cell, ComposedChart, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, XAxis, YAxis } from "recharts";
+import { CORRIDOR_BY_ID } from "@/lib/region/registry";
+import { recentMean, type GasToPowerAhead, type GasToPowerRow } from "@/lib/gas/gas-to-power";
 /**
  * Daily gas newsletter page. The email job (.github/workflows/newsletter.yml) opens it with
  * the shared token, screenshots every section marked data-shot and mails them. It is also
@@ -1322,10 +1324,37 @@ function Newsletter({ today, token, record }: { today: string; token: string; re
     demandChart: brief.sections.some((x) => x.id === "demand"),
     map: brief.sections.some((x) => x.id === "flows"),
   };
+  // Chart screenshots from the previous layout, each placed in its section of the new email.
+  const visible = (id: string) => brief.sections.some((x) => x.id === id);
+  const chartShots = {
+    balance: visible("balance") && balance.length > 0
+      ? [{ id: "balance-supply", alt: "Serbian supply by source and modelled demand, mcm/d, with source composition" }]
+      : [],
+    flows: visible("flows")
+      ? [
+          ...(pastFlows.length ? [{ id: "flows-trend", alt: "Serbian border point flows, last 14 gas days, and largest regional corridors" }] : []),
+          { id: "capacity", alt: "Firm technical vs booked capacity and flow per corridor, with RBP allocations" },
+        ]
+      : [],
+    storage: huStorage.rows.length && visible("storage")
+      ? [{ id: "hu-storage", alt: "Srbijagas storage in Hungary and Banatski Dvor, daily and cumulative withdrawal" }]
+      : [],
+    hubs: visible("hubs") && priceChart.length > 1
+      ? [{ id: "prices-chart", alt: "Day-ahead hub prices, last 30 days, €/MWh" }]
+      : [],
+    arbitrage: visible("arbitrage") && digest
+      ? [{ id: "arbitrage-analytics", alt: "CEEGEX − BGH spread vs transport break-even, 90 days and 7-day outlook" }]
+      : [],
+    news: visible("news") && !(g2pQ.isError || g2pQ.data?.error)
+      ? [{ id: "gas-to-power", alt: "Estimated gas burn of Serbian gas-fired plants, mcm/d" }]
+      : [],
+  };
   const email = renderEmail(brief, {
     dashboardUrl: typeof window !== "undefined" ? `${window.location.origin}/` : null,
     images: emailImages,
+    extraImages: chartShots,
   });
+  const shotIds = new Set(Object.values(chartShots).flat().map((x) => x.id));
   const chartSvg = demandChartSvg(brief.demand);
 
   // Production runs store today's demand curve once (insert-only) for tomorrow's revisions.
@@ -1380,6 +1409,9 @@ function Newsletter({ today, token, record }: { today: string; token: string; re
   const imageSections = [
     ...(emailImages.demandChart ? [{ id: "demand-chart", n: 1, title: "Demand outlook chart" }] : []),
     ...(emailImages.map ? [{ id: "map-flows", n: 2, title: "Flow map" }] : []),
+    ...Object.values(chartShots)
+      .flat()
+      .map((x, k) => ({ id: x.id, n: 3 + k, title: x.alt })),
   ];
   const metadata = {
     today,
@@ -1460,6 +1492,93 @@ function Newsletter({ today, token, record }: { today: string; token: string; re
           initialView={{ k: 1.7, x: 165, y: 115 }}
         />
       </section>
+      {shotIds.has("balance-supply") && (
+        <section data-shot="balance-supply" className={SHOT}>
+          <ShotTitle>Supply by source and modelled demand · mcm/d</ShotTitle>
+          <div className="h-[260px]">
+            <BalanceChart balance={balance} today={today} nominations={nomByDay} />
+          </div>
+          <NominationGaps balance={balance} nominations={nomByDay} />
+          <SourceMixTable balance={balance} nominations={nomByDay} maxDay={flowDay} />
+        </section>
+      )}
+      {shotIds.has("flows-trend") && (
+        <section data-shot="flows-trend" className={SHOT}>
+          <ShotTitle>Serbian border points, last 14 gas days · mcm/d</ShotTitle>
+          <div className="h-[220px]">
+            <FlowTrend flows={pastFlows} />
+          </div>
+          <RegionalMovers values={values} regional={regional} flowDay={flowDay} />
+        </section>
+      )}
+      {shotIds.has("capacity") && (
+        <section data-shot="capacity" className={SHOT}>
+          <ShotTitle>
+            Capacity: firm technical vs booked (ENTSOG), gas day {flowDay ?? "—"} · RBP allocations ·
+            mcm/d
+          </ShotTitle>
+          <CapacityTable
+            values={values}
+            rbp={rbpQ.data?.points ?? []}
+            today={today}
+            deliveryDay={deliveryDay}
+            history={pipeHistory}
+          />
+          <p className="mt-2 text-[11px] text-muted-foreground">
+            Pipe = last {pipeHistory.length} gas days: filled area = flow, pipe height = firm
+            technical capacity (dashed line where technical changed).
+          </p>
+        </section>
+      )}
+      {shotIds.has("hu-storage") && (
+        <section data-shot="hu-storage" className={SHOT}>
+          <ShotTitle>Srbijagas storage: Hungary and Banatski Dvor (estimated)</ShotTitle>
+          <HuStoragePanel rows={huStorage.rows} height={240} bd={bdEst} />
+        </section>
+      )}
+      {shotIds.has("prices-chart") && (
+        <section data-shot="prices-chart" className={SHOT}>
+          <ShotTitle>Day-ahead hub prices, last 30 days · €/MWh</ShotTitle>
+          <div className="h-[240px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={priceChart} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+                <CartesianGrid stroke={GRID} vertical={false} />
+                <XAxis dataKey="date" tick={AXIS} tickFormatter={shortDay} minTickGap={24} />
+                <YAxis tick={AXIS} width={40} domain={["auto", "auto"]} />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                {HUB_ORDER.map((h) => (
+                  <Line
+                    key={h}
+                    dataKey={h}
+                    name={h}
+                    stroke={HUB_COLORS[h]}
+                    strokeWidth={h === "TTF" ? 2.5 : 1.8}
+                    dot={false}
+                    connectNulls
+                    isAnimationActive={false}
+                  />
+                ))}
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+      )}
+      {shotIds.has("arbitrage-analytics") && digest && (
+        <section data-shot="arbitrage-analytics" className={SHOT}>
+          <ShotTitle>HU ↔ BG arbitrage: CEEGEX − BGH spread vs break-even · €/MWh</ShotTitle>
+          <NewsletterArbAnalytics
+            digest={digest}
+            rows={arbA.rows}
+            drivers={spreadBundle?.report ?? []}
+          />
+        </section>
+      )}
+      {shotIds.has("gas-to-power") && (
+        <section data-shot="gas-to-power" className={SHOT}>
+          <ShotTitle>Gas-to-power: estimated gas burn, mcm/d (already inside modelled demand)</ShotTitle>
+          <GasToPowerBlock rows={g2pRows} ahead={g2pAhead} balance={balance} />
+        </section>
+      )}
     </Shell>
   );
 }
@@ -1503,3 +1622,635 @@ const BOOKING_POINT_ORDER = ["Kireevo", "Kiskundorozsma 2", "Kalotina", "Kiskund
 // Sides in flow order within a point: BG exit before Gastrans/Transportgas entry, Gastrans
 // exit before FGSZ entry at KKD2, FGSZ exit before Transportgas entry at KKD1.
 const BOOKING_TSO_ORDER = ["Bulgartransgaz", "Gastrans", "FGSZ", "Transportgas Srbija"];
+
+const HUB_COLORS: Record<string, string> = {
+  TTF: "#94a3b8",
+  CEGH: "#5fc4e8",
+  BGH: "#2fb38f",
+  CEEGEX: "#e5a13a",
+  HENEX: "#c060d0",
+  BRM: "#e06464",
+};
+
+const POINT_LABEL: Record<FlowPointName, string> = {
+  kalotina: "Kalotina / Dimitrovgrad (BG→RS)",
+  kireevo: "Kireevo / Zaječar (BG→RS)",
+  kiskundorozsma_hu: "Kiskundorozsma (HU→RS)",
+  kiskundorozsma_2: "Kiskundorozsma 2 / Horgoš (RS→HU)",
+};
+
+const AXIS = { fontSize: 12, fill: "#9aa7b4" };
+
+const GRID = "rgba(255,255,255,0.08)";
+
+const signed = (v: number | null | undefined, digits = 1) =>
+  ok(v) ? `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(digits)}` : "—";
+
+const pct = (v: number | null | undefined) => (ok(v) ? `${Math.round(v)}%` : "—");
+
+function FlowTrend({
+  flows,
+}: {
+  flows: Array<
+    { date: string } & Record<FlowPointName, number> & {
+        published_points?: FlowPointName[];
+        point_source?: Partial<Record<FlowPointName, string>>;
+      }
+  >;
+}) {
+  const data = flows.map((r) => {
+    const row: Record<string, number | string | null> = { date: r.date };
+    for (const p of Object.keys(POINT_LABEL) as FlowPointName[]) {
+      row[p] =
+        r.point_source?.[p] === "physical_flow" ||
+        (!r.point_source && (!r.published_points || r.published_points.includes(p)))
+          ? r[p]
+          : null;
+    }
+    return row;
+  });
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <LineChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+        <CartesianGrid stroke={GRID} vertical={false} />
+        <XAxis dataKey="date" tick={AXIS} tickFormatter={shortDay} minTickGap={24} />
+        <YAxis tick={AXIS} width={40} />
+        <Legend
+          wrapperStyle={{ fontSize: 12 }}
+          formatter={(v: string) => POINT_LABEL[v as FlowPointName] ?? v}
+        />
+        {(Object.keys(POINT_LABEL) as FlowPointName[]).map((p) => (
+          <Line
+            key={p}
+            dataKey={p}
+            stroke={POINT_COLORS[p]}
+            strokeWidth={2}
+            dot={false}
+            isAnimationActive={false}
+          />
+        ))}
+      </LineChart>
+    </ResponsiveContainer>
+  );
+}
+
+function RegionalMovers({
+  values,
+  regional,
+  flowDay,
+}: {
+  values: ReturnType<typeof buildLinkValues>;
+  regional: Record<string, { days: Array<{ date: string; net: number | null }> }> | null;
+  flowDay: string | null;
+}) {
+  if (!regional || !flowDay) return null;
+  const from = addDaysISO(flowDay, -7);
+  const rows = CORRIDORS.filter((c) => c.group === "regional")
+    .map((c) => {
+      const v = values[c.id]?.value ?? null;
+      const hist = (regional[c.id]?.days ?? [])
+        .filter((d) => d.date >= from && d.date < flowDay && d.net !== null)
+        .map((d) => d.net as number);
+      const avg = hist.length ? hist.reduce((a, b) => a + b, 0) / hist.length : null;
+      return { c, v, avg, change: ok(v) && ok(avg) ? v - avg : null };
+    })
+    .filter((r) => ok(r.v))
+    .sort((a, b) => Math.abs(b.v!) - Math.abs(a.v!))
+    .slice(0, 10);
+  if (!rows.length) return null;
+  return (
+    <div className="mt-4">
+      <h3 className="text-[12px] font-semibold tracking-wide text-muted-foreground uppercase">
+        Largest regional corridors · same gas day
+      </h3>
+      <table className="mt-1 w-full text-[13px]">
+        <tbody className="num">
+          {rows.map((r) => (
+            <tr key={r.c.id} className="border-t">
+              <td className="py-1">
+                {r.c.name}{" "}
+                <span className="text-[11px] text-muted-foreground">
+                  {r.v! < 0 ? `${r.c.to}→${r.c.from}` : `${r.c.from}→${r.c.to}`}
+                </span>
+              </td>
+              <td className="py-1 text-right font-semibold">{n2(Math.abs(r.v!))}</td>
+              <td className="py-1 text-right text-muted-foreground">
+                avg {n2(ok(r.avg) ? Math.abs(r.avg) : null)}
+              </td>
+              <td className={`py-1 text-right ${tone(r.change)}`}>{signed(r.change, 2)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+type PipeHistory = Array<{ date: string; values: ReturnType<typeof buildLinkValues> }>;
+
+/** Flow vs technical history of one corridor, for FlowPipe. */
+function pipePoints(history: PipeHistory, id: string) {
+  return history.map((h) => {
+    const hv = h.values[id];
+    return {
+      date: h.date,
+      flow: ok(hv?.value) ? Math.abs(hv!.value!) : null,
+      technical: ok(hv?.technical) ? hv!.technical! : null,
+    };
+  });
+}
+
+/** Small pipe: flow as a filled area inside a tube whose height is technical capacity. */
+function FlowPipe({
+  points,
+  width = 96,
+}: {
+  points: Array<{ date: string; flow: number | null; technical: number | null }>;
+  width?: number;
+}) {
+  const known = points.filter((p) => p.flow != null || p.technical != null);
+  if (!known.length) return <span className="text-[11px] text-muted-foreground">—</span>;
+  const max = Math.max(...known.map((p) => Math.max(p.flow ?? 0, p.technical ?? 0)), 0.01);
+  const techs = known.map((p) => p.technical).filter((t): t is number => t != null);
+  const techVaries = techs.length > 1 && Math.max(...techs) - Math.min(...techs) > max * 0.02;
+  const last = known[known.length - 1];
+  const util = last.flow != null && last.technical ? last.flow / last.technical : null;
+  const color =
+    util == null ? "#64748b" : util >= 0.9 ? "#ef4444" : util >= 0.6 ? "#f59e0b" : "#22c55e";
+  return (
+    <div
+      className="relative h-[18px] overflow-hidden rounded-full border border-slate-500/70 bg-slate-800/60"
+      style={{ width }}
+      title={`${known[0].date} → ${last.date}`}
+    >
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={known} margin={{ top: 1, right: 0, bottom: 0, left: 0 }}>
+          <YAxis hide domain={[0, max]} />
+          <XAxis hide dataKey="date" />
+          <Area
+            type="monotone"
+            dataKey="flow"
+            stroke={color}
+            strokeWidth={1}
+            fill={color}
+            fillOpacity={0.55}
+            isAnimationActive={false}
+            connectNulls={false}
+          />
+          {techVaries && (
+            <Line
+              type="stepAfter"
+              dataKey="technical"
+              stroke="#e2e8f0"
+              strokeWidth={1}
+              strokeDasharray="2 2"
+              dot={false}
+              isAnimationActive={false}
+            />
+          )}
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+function CapacityTable({
+  values,
+  rbp,
+  today,
+  deliveryDay,
+  history,
+}: {
+  values: ReturnType<typeof buildLinkValues>;
+  rbp: Array<{
+    corridor: string | null;
+    label: string;
+    days: Array<{ date: string; total: number; byProduct: Partial<Record<string, number>> }>;
+  }>;
+  today: string;
+  deliveryDay: string;
+  history: Array<{ date: string; values: ReturnType<typeof buildLinkValues> }>;
+}) {
+  const rbpFor = (id: string, date: string) => {
+    const days = rbp
+      .filter((p) => p.corridor === id)
+      .flatMap((p) => p.days.filter((d) => d.date === date));
+    // A day with no allocation in force is "nothing published", not a booked zero.
+    const published = days.filter((d) => Object.keys(d.byProduct).length > 0);
+    return published.length ? published.reduce((s, d) => s + d.total, 0) : null;
+  };
+  const ids = [
+    ...CORRIDORS.filter((c) => c.group === "serbia" || c.group === "model").map((c) => c.id),
+    ...CORRIDORS.filter((c) => c.group === "regional" && values[c.id]?.technical != null).map(
+      (c) => c.id,
+    ),
+  ];
+  const rows = ids
+    .map((id) => ({ c: CORRIDOR_BY_ID[id], v: values[id] }))
+    .filter((r) => r.c && (r.v?.technical != null || r.c.group === "serbia"));
+  return (
+    <table className="w-full text-[13px]">
+      <thead className="text-left text-[11px] tracking-wide whitespace-nowrap text-muted-foreground uppercase">
+        <tr className="text-[10px]">
+          <th />
+          <th />
+          <th colSpan={4} className="border-b border-border/60 pb-0.5 pl-3 text-center">
+            ENTSOG · mcm/d
+          </th>
+          <th colSpan={2} className="border-b border-border/60 pb-0.5 pl-3 text-center">
+            RBP allocated
+          </th>
+        </tr>
+        <tr>
+          <th className="py-1">Corridor</th>
+          <th className="px-2 py-1">Flow vs tech.</th>
+          <th className="py-1 pl-3 text-right">Flow</th>
+          <th className="py-1 pl-3 text-right">Tech.</th>
+          <th className="py-1 pl-3 text-right">Booked</th>
+          <th className="py-1 pl-3 text-right">Bkd %</th>
+          <th className="py-1 pl-3 text-right">{shortDay(today)}</th>
+          <th className="py-1 pl-3 text-right">{shortDay(deliveryDay)}</th>
+        </tr>
+      </thead>
+      <tbody className="num">
+        {rows.map(({ c, v }) => {
+          const bookedPct =
+            ok(v?.booked) && ok(v?.technical) && v!.technical! > 0
+              ? (v!.booked! / v!.technical!) * 100
+              : null;
+          return (
+            <tr
+              key={c.id}
+              className={`border-t ${c.group === "serbia" ? "" : "text-muted-foreground"}`}
+            >
+              <td className="py-1.5">
+                <span className={c.group === "serbia" ? "text-foreground" : ""}>{c.name}</span>
+                {(v?.capacityRef || v?.capacityDate) && (
+                  <span className="ml-1 text-[10px] text-muted-foreground">
+                    {v.capacityRef ? "(GY ref)" : `(cap. ${shortDay(v.capacityDate!)})`}
+                  </span>
+                )}
+              </td>
+              <td className="px-2 py-1.5">
+                <FlowPipe points={pipePoints(history, c.id)} />
+              </td>
+              <td className="py-1.5 pl-3 text-right">
+                {n2(ok(v?.value) ? Math.abs(v!.value!) : null)}
+              </td>
+              <td className="py-1.5 pl-3 text-right">{n2(v?.technical)}</td>
+              <td className="py-1.5 pl-3 text-right">{n2(v?.booked)}</td>
+              <td className="py-1.5 pl-3 text-right">{pct(bookedPct)}</td>
+              <td className="py-1.5 pl-3 text-right">{n2(rbpFor(c.id, today))}</td>
+              <td className="py-1.5 pl-3 text-right">{n2(rbpFor(c.id, deliveryDay))}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+type BalanceRows = ReturnType<typeof buildBalance>;
+
+const SOURCE_SERIES = [
+  { key: "domestic", name: "Domestic production", color: "#5f86a8" },
+  { key: "bd", name: "Banatski Dvor withdrawal", color: "#e0a33a" },
+  { key: "ru", name: "RU gas (BG route: Kireevo net + Kalotina)", color: PALETTE.bgImport },
+  { key: "huOthers", name: "HU storage · Others", color: PALETTE.huOthers },
+  { key: "huMet", name: "HU storage · MET", color: PALETTE.huMet },
+  { key: "system", name: "System gas (linepack / balancing)", color: "#94a3b8" },
+] as const;
+
+/** Supply by source for one gas day; null when the day has no complete allocation supply. */
+function sourceMix(b: BalanceRows[number], nominations: Map<string, number>) {
+  // The balancing residual needs a demand estimate too (temperature); otherwise skip the day.
+  if (!(b.balance_available ?? b.supply_available) || b.is_forecast) return null;
+  const hu = splitHungaryEntry(b.kiskundorozsma_entry_mcm, nominations.get(b.date) ?? null);
+  return {
+    domestic: b.domestic_production_mcm,
+    ru: b.imports_from_bulgaria_available_mcm + b.kalotina_entry_mcm,
+    huMet: hu.metMcm ?? 0,
+    huOthers: hu.othersMcm ?? 0,
+    // Model demand − metered sources (buildBalance): Banatski Dvor at the reported rate where
+    // there is one, else the whole deficit (max 5 mcm/d); the rest is system gas.
+    bd: b.storage_withdrawal_mcm,
+    system: b.system_gas_mcm ?? 0,
+    injection: b.storage_injection_mcm,
+  };
+}
+
+function BalanceChart({
+  balance,
+  today,
+  nominations,
+}: {
+  balance: BalanceRows;
+  today: string;
+  nominations: Map<string, number>;
+}) {
+  const data = balance.map((b) => {
+    const hasTemp = ok(b.avg_temperature_c ?? b.temperature_c);
+    const mix = sourceMix(b, nominations);
+    return {
+      date: b.date,
+      domestic: mix?.domestic ?? null,
+      ru: mix?.ru ?? null,
+      huMet: mix?.huMet ?? null,
+      huOthers: mix?.huOthers ?? null,
+      bd: mix?.bd ?? null,
+      demandActual: b.is_forecast || !hasTemp ? null : b.demand_mcm,
+      demandForecast: hasTemp && (b.is_forecast || b.date === today) ? b.demand_mcm : null,
+      temp: b.avg_temperature_c ?? b.temperature_c,
+    };
+  });
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <ComposedChart data={data} margin={{ top: 8, right: 4, left: 0, bottom: 0 }}>
+        <CartesianGrid stroke={GRID} vertical={false} />
+        <XAxis dataKey="date" tick={AXIS} tickFormatter={shortDay} minTickGap={20} />
+        <YAxis yAxisId="m" tick={AXIS} width={36} />
+        <YAxis yAxisId="t" orientation="right" tick={AXIS} width={32} unit="°" />
+        <Legend wrapperStyle={{ fontSize: 11 }} />
+        <ReferenceLine yAxisId="m" x={today} stroke={PALETTE.today} strokeDasharray="3 3" />
+        {SOURCE_SERIES.map((s) => (
+          <Area
+            key={s.key}
+            type="monotone"
+            yAxisId="m"
+            dataKey={s.key}
+            name={s.name}
+            stackId="supply"
+            stroke={s.color}
+            strokeWidth={1}
+            strokeDasharray={s.key === "bd" || s.key === "system" ? "3 2" : undefined}
+            fill={s.color}
+            fillOpacity={s.key === "bd" || s.key === "system" ? 0.35 : 0.7}
+            isAnimationActive={false}
+          />
+        ))}
+        <Line
+          yAxisId="m"
+          dataKey="demandActual"
+          name="Demand (model)"
+          stroke={PALETTE.demand}
+          strokeWidth={2.2}
+          dot={false}
+          isAnimationActive={false}
+        />
+        <Line
+          yAxisId="m"
+          dataKey="demandForecast"
+          name="Demand forecast"
+          stroke={PALETTE.demand}
+          strokeWidth={2.2}
+          strokeDasharray="5 4"
+          dot={false}
+          isAnimationActive={false}
+        />
+        <Line
+          yAxisId="t"
+          dataKey="temp"
+          name="Temperature °C"
+          stroke={PALETTE.temp}
+          strokeWidth={1.5}
+          dot={false}
+          isAnimationActive={false}
+        />
+      </ComposedChart>
+    </ResponsiveContainer>
+  );
+}
+
+/**
+ * Days whose MET share of the KKD1 entry cannot be shown: no nomination saved (the whole
+ * entry is drawn as Others) or a nomination above the ENTSOG allocation (unreconciled).
+ */
+function NominationGaps({
+  balance,
+  nominations,
+}: {
+  balance: BalanceRows;
+  nominations: Map<string, number>;
+}) {
+  const missing: string[] = [];
+  const over: string[] = [];
+  for (const b of balance) {
+    if (!b.supply_available || b.is_forecast || !(b.kiskundorozsma_entry_mcm > 0.05)) continue;
+    const split = splitHungaryEntry(b.kiskundorozsma_entry_mcm, nominations.get(b.date) ?? null);
+    if (split.status === "default_zero") missing.push(shortDay(b.date));
+    else if (split.status === "over_nomination")
+      over.push(`${shortDay(b.date)} (+${n2(split.mismatchMcm)} mcm)`);
+  }
+  if (!missing.length && !over.length) return null;
+  return (
+    <p className="mt-2 text-[11px] leading-snug text-amber-400">
+      {missing.length > 0 && (
+        <>
+          No MET nomination saved for {missing.join(", ")}: the whole Kiskundorozsma entry is drawn
+          as HU storage · Others.{" "}
+        </>
+      )}
+      {over.length > 0 && (
+        <>
+          MET nomination above the ENTSOG HU→RS allocation on {over.join(", ")}: MET volume not
+          shown (possibly delivered by Gastrans commercial reverse at Horgoš, which ENTSOG does not
+          publish separately).
+        </>
+      )}
+    </p>
+  );
+}
+
+/** Source composition of the newest gas day with complete supply: mcm/d and share. */
+function SourceMixTable({
+  balance,
+  nominations,
+  maxDay,
+}: {
+  balance: BalanceRows;
+  nominations: Map<string, number>;
+  /** Newest gas day to show: the newsletter's flow day, so every section is the same day. */
+  maxDay: string | null;
+}) {
+  const row = [...balance]
+    .reverse()
+    .find((b) => (!maxDay || b.date <= maxDay) && sourceMix(b, nominations));
+  if (!row) return null;
+  const mix = sourceMix(row, nominations)!;
+  const total = SOURCE_SERIES.reduce((sum, s) => sum + (mix[s.key] ?? 0), 0);
+  return (
+    <div className="mt-3">
+      <h3 className="text-[12px] font-semibold tracking-wide text-muted-foreground uppercase">
+        Source composition · gas day {row.date}
+      </h3>
+      <table className="mt-1 w-full text-[13px]">
+        <tbody className="num">
+          {SOURCE_SERIES.map((s) => (
+            <tr key={s.key} className="border-t">
+              <td className="py-1">
+                <span
+                  className="mr-2 inline-block h-2 w-2 rounded-full"
+                  style={{ background: s.color }}
+                />
+                {s.name}
+              </td>
+              <td className="py-1 text-right font-semibold">{n2(mix[s.key])}</td>
+              <td className="py-1 text-right text-muted-foreground">
+                {total > 0 ? `${((mix[s.key] / total) * 100).toFixed(1)}%` : "—"}
+              </td>
+            </tr>
+          ))}
+          <tr className="border-t font-semibold">
+            <td className="py-1">Total supply = demand (model)</td>
+            <td className="py-1 text-right">{n2(total)}</td>
+            <td />
+          </tr>
+          {mix.injection > 0 && (
+            <tr className="text-muted-foreground">
+              <td className="py-1 text-[12px]">BD injection (implied surplus)</td>
+              <td className="py-1 text-right">{n2(mix.injection)}</td>
+              <td />
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** §13: daily gas burn bars with a 7-day average line, and the latest week against demand. */
+function GasToPowerBlock({
+  rows,
+  ahead,
+  balance,
+}: {
+  rows: GasToPowerRow[];
+  ahead: GasToPowerAhead[];
+  balance: BalanceRows;
+}) {
+  const history = rows.map((r, i) => {
+    const span = rows
+      .slice(Math.max(0, i - 6), i + 1)
+      .map((x) => x.gasBurnMcm)
+      .filter(ok);
+    return {
+      date: r.date,
+      burn: r.gasBurnMcm,
+      avg7: span.length >= 4 ? span.reduce((a, b) => a + b, 0) / span.length : null,
+      opacity: 1,
+    };
+  });
+  const data = [
+    ...history,
+    ...ahead.map((r) => ({
+      date: r.date,
+      burn: r.gasBurnMcm,
+      avg7: null,
+      opacity: r.kind === "forecast" ? 0.3 : 0.6,
+    })),
+  ];
+  const week = recentMean(rows, 7);
+  const prevWeek = recentMean(rows.slice(0, -7), 7);
+  const last = [...rows].reverse().find((r) => ok(r.gasBurnMcm)) ?? null;
+  const lastWeekDays = new Set(
+    rows
+      .slice(-7)
+      .filter((r) => ok(r.gasBurnMcm))
+      .map((r) => r.date),
+  );
+  const demandWeek = balance
+    .filter((b) => lastWeekDays.has(b.date) && ok(b.demand_mcm))
+    .map((b) => b.demand_mcm as number);
+  const demandAvg = demandWeek.length
+    ? demandWeek.reduce((a, b) => a + b, 0) / demandWeek.length
+    : null;
+  const missing = rows.filter((r) => r.generationGwh == null).length;
+  return (
+    <>
+      <div className="h-[220px]">
+        <ResponsiveContainer width="100%" height="100%">
+          <ComposedChart data={data} margin={{ top: 8, right: 4, left: 0, bottom: 0 }}>
+            <CartesianGrid stroke={GRID} vertical={false} />
+            <XAxis dataKey="date" tick={AXIS} tickFormatter={shortDay} minTickGap={24} />
+            <YAxis tick={AXIS} width={36} />
+            <Legend wrapperStyle={{ fontSize: 11 }} />
+            <Bar
+              dataKey="burn"
+              name="Gas burn (est.)"
+              fill={PALETTE.production}
+              isAnimationActive={false}
+            >
+              {data.map((d) => (
+                <Cell key={d.date} fillOpacity={d.opacity} />
+              ))}
+            </Bar>
+            <Line
+              dataKey="avg7"
+              name="7-day average"
+              stroke={PALETTE.demand}
+              strokeWidth={2}
+              dot={false}
+              isAnimationActive={false}
+            />
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2 text-[13px]">
+        {ahead.map((r) => (
+          <G2pStat
+            key={r.date}
+            label={`${shortDay(r.date)} · ${r.kind}`}
+            value={r.gasBurnMcm == null ? "—" : `${n2(r.gasBurnMcm)} mcm/d`}
+            note={
+              r.generationGwh == null
+                ? r.basis
+                : `${r.generationGwh.toFixed(1)} GWh power · ${r.basis}`
+            }
+          />
+        ))}
+      </div>
+      <div className="mt-2 grid grid-cols-2 gap-2 text-[13px] sm:grid-cols-4">
+        <G2pStat
+          label={last ? `Latest (${shortDay(last.date)})` : "Latest"}
+          value={last ? `${n2(last.gasBurnMcm)} mcm/d` : "—"}
+          note={last?.generationGwh != null ? `${last.generationGwh.toFixed(1)} GWh power` : ""}
+        />
+        <G2pStat
+          label="Last 7 days"
+          value={week ? `${n2(week.burnMcm)} mcm/d` : "—"}
+          note={
+            week && prevWeek ? `${signed(week.burnMcm - prevWeek.burnMcm, 2)} vs week before` : ""
+          }
+        />
+        <G2pStat
+          label="Share of demand"
+          value={
+            week && ok(demandAvg) && demandAvg > 0 ? pct((week.burnMcm / demandAvg) * 100) : "—"
+          }
+          note={ok(demandAvg) ? `of ${n1(demandAvg)} mcm/d modelled demand` : ""}
+        />
+        <G2pStat label="Days without data" value={String(missing)} note={`of ${rows.length}`} />
+      </div>
+    </>
+  );
+}
+
+function G2pStat({ label, value, note }: { label: string; value: string; note: string }) {
+  return (
+    <div className="rounded-md border px-3 py-2">
+      <div className="text-[11px] text-muted-foreground">{label}</div>
+      <div className="font-semibold tabular-nums">{value}</div>
+      {note && <div className="text-[11px] text-muted-foreground">{note}</div>}
+    </div>
+  );
+}
+
+/** Screenshot card for a chart embedded in the email (fixed width = email content width). */
+const SHOT = "w-[688px] max-w-full rounded-lg border bg-card p-3";
+function ShotTitle({ children }: { children: ReactNode }) {
+  return (
+    <div className="mb-2 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+      {children}
+    </div>
+  );
+}
