@@ -4,7 +4,7 @@ import { assembleBrief } from "../src/lib/newsletter/brief.ts";
 import { renderEmail, sparkline } from "../src/lib/newsletter/email-render.ts";
 import { demandChartSvg } from "../src/lib/newsletter/demand-chart.ts";
 import { withImages } from "../scripts/newsletter/email-html.mjs";
-import { D1, FLOW_DAY, TODAY, fixtureParts } from "./fixtures/newsletter-brief-input.mjs";
+import { D1, FLOW_DAY, TODAY, fixtureParts, fixtureTracker } from "./fixtures/newsletter-brief-input.mjs";
 
 const make = (over = {}) =>
   assembleBrief({
@@ -114,19 +114,20 @@ test("sparkline: scaled blocks, empty for fewer than two points", () => {
   assert.equal(sparkline([2, 2]), "▄▄");
 });
 
-test("email: bookings tracker image under flows replaces the compact monthly table", () => {
+test("email: native bookings tracker and monthly table under flows; prices after storage", () => {
   const monthly = {
-    months: [{ key: "2026-12", label: "Dec" }],
-    lines: [{ label: "Kiskundorozsma 1 HU→RS · FGSZ", byMonth: { "2026-12": 0.73 } }],
+    months: [{ key: "2026-12", label: "Dec" }, { key: "2027-01", label: "Jan" }],
+    lines: [{ label: "Kiskundorozsma 1 HU→RS", sub: "FGSZ · HU side", byMonth: { "2026-12": 0.73, "2027-01": 0.5 }, premium: 0 }],
   };
-  const without = render(make({ monthly })).html;
-  assert.match(without, /Monthly capacity on RBP/);
-  assert.doesNotMatch(without, /cid:bookings/);
-  const withImg = render(make({ monthly }), {
-    images: { demandChart: true, map: true, bookings: true },
-  }).html;
-  assert.match(withImg, /src="cid:bookings"/);
-  assert.match(withImg, /alt="RBP daily bookings tracker/);
-  assert.doesNotMatch(withImg, /Monthly capacity on RBP/);
-  assert.ok(withImg.indexOf("cid:bookings") > withImg.indexOf("Net into Serbia"));
+  const { html, text } = render(make({ monthly, tracker: fixtureTracker() }));
+  assert.doesNotMatch(html, /cid:bookings/);
+  assert.match(html, /Daily bookings tracker · RBP day-ahead/);
+  assert.match(html, /Monthly bookings · RBP monthly auctions/);
+  assert.match(html, /results not yet published/);
+  assert.equal((html.match(/>0\.73</g) ?? []).length >= 8, true); // 7 tracker days + monthly
+  const order = ["Physical flows", "Daily bookings tracker", "Serbian and regional gas storage", "Delivered gas prices", "Regional hub prices"];
+  const pos = order.map((t) => html.indexOf(t));
+  assert.deepEqual([...pos].sort((a, b) => a - b), pos, pos.join(","));
+  assert.match(text, /Kiskundorozsma 1 HU→RS \(FGSZ\): 0\.73/);
+  assert.ok(text.indexOf("06 DELIVERED") > text.indexOf("05 SERBIAN AND REGIONAL"));
 });

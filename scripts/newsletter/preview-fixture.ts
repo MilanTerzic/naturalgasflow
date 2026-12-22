@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { assembleBrief } from "../../src/lib/newsletter/brief";
 import { demandChartSvg } from "../../src/lib/newsletter/demand-chart";
 import { renderEmail } from "../../src/lib/newsletter/email-render";
-import { D1, FLOW_DAY, TODAY, fixtureParts } from "../../tests/fixtures/newsletter-brief-input.mjs";
+import { D1, FLOW_DAY, TODAY, fixtureParts, fixtureTracker } from "../../tests/fixtures/newsletter-brief-input.mjs";
 
 const out = process.argv[2] ?? "newsletter-preview";
 mkdirSync(out, { recursive: true });
@@ -29,13 +29,18 @@ const brief = assembleBrief({
     },
   ],
   gasToPower: { day: TODAY, mcm: 0.42, note: "estimate, already inside modelled demand" },
+  tracker: fixtureTracker(),
   monthly: {
     months: [
       { key: "2026-12", label: "Dec" },
       { key: "2027-01", label: "Jan" },
     ],
     lines: [
-      { label: "Kiskundorozsma 1 HU→RS · FGSZ", byMonth: { "2026-12": 0.73, "2027-01": 0.73 } },
+      { label: "Kireevo BG→RS", sub: "Bulgartransgaz · BG side", byMonth: { "2026-12": 2.77, "2027-01": 2.28 }, premium: 0 },
+      { label: "Kireevo BG→RS", sub: "Gastrans · RS side", byMonth: { "2026-12": 2.28, "2027-01": 1.59 }, premium: 0 },
+      { label: "Kiskundorozsma 2 RS→HU", sub: "Gastrans · RS side", byMonth: { "2026-12": 1.49, "2027-01": null }, premium: null },
+      { label: "Kiskundorozsma 2 RS→HU", sub: "FGSZ · HU side", byMonth: { "2026-12": 1.52, "2027-01": 1.52 }, premium: 0 },
+      { label: "Serbia VP Gastrans→Transportgas", sub: "Gastrans", byMonth: { "2026-12": 0.59, "2027-01": 1.59 }, premium: 0 },
     ],
   },
   critical: [],

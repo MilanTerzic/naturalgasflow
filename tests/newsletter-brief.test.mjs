@@ -298,7 +298,7 @@ test("sections: empty ones hidden, the rest numbered 1..n in fixed order", () =>
   const b = brief();
   assert.deepEqual(
     b.sections.map((s) => s.id),
-    ["snapshot", "demand", "balance", "delivered", "hubs", "flows", "storage", "arbitrage"],
+    ["snapshot", "demand", "balance", "flows", "storage", "delivered", "hubs", "arbitrage"],
   );
   assert.deepEqual(
     b.sections.map((s) => s.n),
@@ -319,4 +319,24 @@ test("dates: publication, flow day, price day and demand period are kept apart",
     demandFrom: TODAY,
     demandTo: "2026-12-28",
   });
+});
+
+import { fixtureTracker } from "./fixtures/newsletter-brief-input.mjs";
+
+test("bookings tracker: all default lines, booked values by day, totals count each link once", () => {
+  const t = fixtureTracker();
+  assert.equal(t.lines.length, 10);
+  assert.equal(t.days.length, 8);
+  const kkd1 = t.lines.find((l) => l.point === "Kiskundorozsma 1" && l.tso === "FGSZ");
+  assert.deepEqual(kkd1.values, [0.73, 0.73, 0.73, 0.73, 0.73, 0.73, 0.73, null]);
+  assert.equal(kkd1.direction, "HU→RS");
+  assert.equal(kkd1.side, "HU");
+  // order: Kireevo first; sides in flow order
+  assert.equal(t.lines[0].point, "Kireevo");
+  assert.equal(t.lines[0].tso, "Bulgartransgaz");
+  assert.equal(t.lines.at(-1).point, "Serbia VP"); // as on the previous tracker: VP last
+  assert.ok(Math.abs(t.totals[0] - (0.73 + 0.09 + 0.06)) < 1e-9);
+  assert.equal(t.totals[7], 0);
+  assert.equal(t.max, 0.73);
+  assert.equal(t.d1Status, "pending");
 });

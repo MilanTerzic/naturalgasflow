@@ -671,10 +671,10 @@ export const BRIEF_SECTIONS = [
   { id: "snapshot", title: "Market snapshot and key signals" },
   { id: "demand", title: "Serbian demand outlook" },
   { id: "balance", title: "Serbian gas balance and import requirements" },
-  { id: "delivered", title: "Delivered gas prices into Serbia" },
-  { id: "hubs", title: "Regional hub prices and spreads" },
   { id: "flows", title: "Physical flows, bookings and capacity" },
   { id: "storage", title: "Serbian and regional gas storage" },
+  { id: "delivered", title: "Delivered gas prices into Serbia" },
+  { id: "hubs", title: "Regional hub prices and spreads" },
   { id: "arbitrage", title: "Regional arbitrage opportunities" },
   { id: "news", title: "Market news and additional signals" },
 ] as const;
@@ -682,7 +682,122 @@ export type BriefSectionId = (typeof BRIEF_SECTIONS)[number]["id"];
 
 export interface MonthlyCapacity {
   months: Array<{ key: string; label: string }>;
-  lines: Array<{ label: string; byMonth: Record<string, number | null> }>;
+  lines: Array<{
+    label: string;
+    /** Offering TSO and side, e.g. "FGSZ · HU side". */
+    sub?: string;
+    reverse?: boolean;
+    byMonth: Record<string, number | null>;
+    /** Clearing premium over reserve for the newest month, %. */
+    premium?: number | null;
+  }>;
+}
+
+// ------------------------------------------------------------------ daily bookings tracker
+
+export interface TrackerBooking {
+  day: string;
+  tso: string;
+  point: string;
+  direction: string;
+  reverse: boolean;
+  mcm: number;
+}
+
+export interface TrackerLine {
+  key: string;
+  /** Short point name, e.g. "Kiskundorozsma 1". */
+  point: string;
+  tso: string;
+  side: string | null;
+  /** "HU→RS", without the flow/reverse suffix. */
+  direction: string;
+  reverse: boolean;
+  /** One value per tracker day; null = no daily booking that day. */
+  values: Array<number | null>;
+}
+
+export interface BookingTracker {
+  days: string[];
+  today: string;
+  deliveryDay: string;
+  d1Status: "published" | "pending" | "unavailable";
+  /** Points RBP could not be read for (their empty cells are unknown, not zero). */
+  failed: string[];
+  lines: TrackerLine[];
+  /** Per day, each point and direction once (larger side). */
+  totals: number[];
+  max: number;
+}
+
+/**
+ * RBP day-ahead bookings per point, direction and side for the tracker days. Every default
+ * line (each point's flow direction, both sides) is listed even when nothing was booked;
+ * other lines (e.g. reverse) only when booked. Totals count a point and direction once.
+ */
+export function bookingTracker(a: {
+  days: string[];
+  today: string;
+  deliveryDay: string;
+  d1Status: BookingTracker["d1Status"];
+  failed: string[];
+  defaults: Array<{ tso: string; point: string; direction: string }>;
+  bookings: TrackerBooking[];
+  shortPoint: (point: string) => string;
+  sideOf: (tso: string, point: string) => string | null;
+  pointOrder: string[];
+  tsoOrder: string[];
+}): BookingTracker {
+  const lines = new Map<string, Omit<TrackerLine, "values">>();
+  const add = (tso: string, point: string, direction: string, reverse: boolean) => {
+    const key = `${tso}|${point}|${direction}`;
+    if (!lines.has(key))
+      lines.set(key, {
+        key,
+        point: a.shortPoint(point),
+        tso,
+        side: a.sideOf(tso, point),
+        direction: direction.replace(/ \((flow|reverse)\)$/, ""),
+        reverse,
+      });
+  };
+  for (const d of a.defaults) add(d.tso, d.point, d.direction, false);
+  for (const b of a.bookings) if (a.days.includes(b.day)) add(b.tso, b.point, b.direction, b.reverse);
+  const cell = new Map(a.bookings.map((b) => [`${b.tso}|${b.point}|${b.direction}|${b.day}`, b.mcm]));
+  const rank = (p: string) => {
+    const i = a.pointOrder.findIndex((x) => p.startsWith(x));
+    return i < 0 ? a.pointOrder.length : i;
+  };
+  const sorted = [...lines.values()].sort(
+    (x, y) =>
+      rank(x.point) - rank(y.point) ||
+      Number(x.reverse) - Number(y.reverse) ||
+      a.tsoOrder.indexOf(x.tso) - a.tsoOrder.indexOf(y.tso) ||
+      x.key.localeCompare(y.key),
+  );
+  const totals = a.days.map((d) => {
+    const perLink = new Map<string, number>();
+    for (const b of a.bookings) {
+      if (b.day !== d) continue;
+      const k = `${b.point}|${b.direction}`;
+      perLink.set(k, Math.max(perLink.get(k) ?? 0, b.mcm));
+    }
+    return [...perLink.values()].reduce((s, v) => s + v, 0);
+  });
+  const out = sorted.map((l) => ({
+    ...l,
+    values: a.days.map((d) => cell.get(`${l.key}|${d}`) ?? null),
+  }));
+  return {
+    days: a.days,
+    today: a.today,
+    deliveryDay: a.deliveryDay,
+    d1Status: a.d1Status,
+    failed: a.failed,
+    lines: out,
+    totals,
+    max: Math.max(0, ...out.flatMap((l) => l.values.filter(ok))),
+  };
 }
 
 export interface NewsItem {
@@ -720,6 +835,8 @@ export interface Brief {
   gasToPower: { day: string | null; mcm: number | null; note: string } | null;
   /** RBP monthly capacity, booked borders only (current and, once auctioned, next month). */
   monthly: MonthlyCapacity | null;
+  /** RBP day-ahead bookings tracker (last 7 gas days and D+1). */
+  tracker: BookingTracker | null;
   /** Visible sections in order, numbered 1..n (empty sections are left out). */
   sections: Array<{ id: BriefSectionId; n: number; title: string }>;
   /** Sources that failed or were not published at render time. */
@@ -750,6 +867,7 @@ export interface AssembleInput {
   news: NewsItem[];
   gasToPower: Brief["gasToPower"];
   monthly?: MonthlyCapacity | null;
+  tracker?: BookingTracker | null;
   critical: string[];
   dataStatus: string[];
   model: Brief["model"];
@@ -910,6 +1028,7 @@ export function assembleBrief(i: AssembleInput): Brief {
     news: i.news,
     gasToPower: i.gasToPower,
     monthly: i.monthly ?? null,
+    tracker: i.tracker ?? null,
     sections,
     dataStatus: i.dataStatus,
     model: i.model,
