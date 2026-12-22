@@ -1958,6 +1958,8 @@ function BalanceChart({
       huMet: mix?.huMet ?? null,
       huOthers: mix?.huOthers ?? null,
       bd: mix?.bd ?? null,
+      // System gas (linepack / balancing) has its own area; without it the stack understated supply.
+      system: mix?.system ?? null,
       demandActual: b.is_forecast || !hasTemp ? null : b.demand_mcm,
       demandForecast: hasTemp && (b.is_forecast || b.date === today) ? b.demand_mcm : null,
       temp: b.avg_temperature_c ?? b.temperature_c,
@@ -2101,8 +2103,14 @@ function SourceMixTable({
             </tr>
           ))}
           <tr className="border-t font-semibold">
-            <td className="py-1">Total supply = demand (model)</td>
+            <td className="py-1">Total supply</td>
             <td className="py-1 text-right">{n2(total)}</td>
+            <td />
+          </tr>
+          {/* Supply can exceed modelled demand (the surplus is injection or a residual). */}
+          <tr className="text-muted-foreground">
+            <td className="py-1 text-[12px]">Modelled demand</td>
+            <td className="py-1 text-right">{n2(row.demand_mcm)}</td>
             <td />
           </tr>
           {mix.injection > 0 && (
