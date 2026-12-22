@@ -240,7 +240,7 @@ function trackerTable(t: BookingTracker) {
       const vals = l.values
         .map((v) =>
           ok(v) && v > 0
-            ? `<td class="tv" align="right" bgcolor="${heat(v / (t.max || 1), l.reverse)}" style="font-size:11px;padding:6px 2px;border-bottom:1px solid ${C.border};">${v.toFixed(2)}</td>`
+            ? `<td class="tv" align="right" bgcolor="${heat(v / (t.max || 1), l.reverse)}" style="font-size:11px;padding:6px 2px;border-bottom:1px solid ${C.border};">${v < 0.005 ? "&lt;0.01" : v.toFixed(2)}</td>`
             : `<td class="tv" align="right" style="font-size:11px;padding:6px 2px;border-bottom:1px solid ${C.border};color:#3B4B5B;">·</td>`,
         )
         .join("");
@@ -284,7 +284,8 @@ function monthlyTable(m: MonthlyCapacity) {
             if (!(ok(v) && v > 0))
               return `<td class="tv" align="right" style="font-size:12px;padding:6px 4px;border-bottom:1px solid ${C.border};color:#3B4B5B;">·</td>`;
             const bg = heat(v / max, l.reverse);
-            return `<td class="tv" align="right" bgcolor="${bg}" style="font-size:12px;padding:6px 4px;border-bottom:1px solid ${C.border};"><b>${v.toFixed(2)}</b></td>`;
+            // Booked but below 0.005 mcm/d: say so instead of a misleading 0.00.
+            return `<td class="tv" align="right" bgcolor="${bg}" style="font-size:12px;padding:6px 4px;border-bottom:1px solid ${C.border};"><b>${v < 0.005 ? "&lt;0.01" : v.toFixed(2)}</b></td>`;
           })
           .join("")}${showPrem ? cell(l.premium == null ? muted("·") : l.premium === 0 ? "reserve" : `+${l.premium.toFixed(1)}%`, "right", `font-size:11px;color:${C.muted};`) : ""}</tr>`,
     )

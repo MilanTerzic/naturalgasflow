@@ -174,3 +174,17 @@ test("email: monthly bookings cells are heat-shaded like the daily tracker", () 
   const row = html.slice(html.indexOf("Monthly bookings · RBP"));
   assert.match(row, /<td class="tv" align="right" bgcolor="#[0-9a-f]{6}"[^>]*><b>2\.77<\/b>/);
 });
+
+test("email: a tiny booking shows as <0.01, never as 0.00", () => {
+  const { html } = render(
+    make({
+      monthly: {
+        months: [{ key: "2026-12", label: "Dec" }],
+        lines: [{ label: "Serbia VP Gastrans→Transportgas", byMonth: { "2026-12": 0.002 } }],
+      },
+    }),
+  );
+  const part = html.slice(html.indexOf("Monthly bookings · RBP"));
+  assert.match(part, /&lt;0\.01/);
+  assert.doesNotMatch(part, />0\.00</);
+});
