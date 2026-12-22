@@ -996,7 +996,7 @@ export function assembleBrief(i: AssembleInput): Brief {
       i.storage.serbian.sites.some((s) => ok(s.stock)) ||
       i.storage.regional.some((s) => ok(s.pctFull)),
     arbitrage: i.transit.rows.some((r) => ok(r.netMargin)),
-    news: i.news.length > 0,
+    news: i.news.length > 0 || (i.gasToPower != null && ok(i.gasToPower.mcm)),
   });
   return {
     version: 1,

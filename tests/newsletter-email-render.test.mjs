@@ -143,3 +143,34 @@ test("email: monthly table warns when RBP could not be read for a point, even wi
   const fine = render(make({ monthly: { ...base, lines: [] } })).html;
   assert.doesNotMatch(fine, /Monthly bookings · RBP/);
 });
+
+test("email: chart screenshots go to the end of their own section, in section order", () => {
+  const { html } = renderEmail(make({ gasToPower: { day: TODAY, mcm: 0.4, note: "estimate" } }), {
+    dashboardUrl: null,
+    images: { demandChart: true, map: true },
+    extraImages: {
+      flows: [{ id: "capacity", alt: "Capacity" }],
+      storage: [{ id: "hu-storage", alt: "Srbijagas storage" }],
+      news: [{ id: "gas-to-power", alt: "Gas-to-power" }],
+      delivered: [],
+    },
+  });
+  const at = (s) => html.indexOf(s);
+  assert.ok(at("cid:capacity") > at("Net into Serbia") && at("cid:capacity") < at("Serbian and regional gas storage"));
+  assert.ok(at("cid:hu-storage") > at("Serbian and regional gas storage") && at("cid:hu-storage") < at("Delivered gas prices"));
+  assert.ok(at("cid:gas-to-power") > at("Market news"));
+  assert.match(html, />09</); // news section shown for gas-to-power alone
+});
+
+test("email: monthly bookings cells are heat-shaded like the daily tracker", () => {
+  const { html } = render(
+    make({
+      monthly: {
+        months: [{ key: "2026-12", label: "Dec" }, { key: "2027-01", label: "Jan" }],
+        lines: [{ label: "Kireevo BG→RS", byMonth: { "2026-12": 2.77, "2027-01": null } }],
+      },
+    }),
+  );
+  const row = html.slice(html.indexOf("Monthly bookings · RBP"));
+  assert.match(row, /<td class="tv" align="right" bgcolor="#[0-9a-f]{6}"[^>]*><b>2\.77<\/b>/);
+});

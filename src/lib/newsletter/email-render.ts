@@ -273,13 +273,18 @@ function trackerTable(t: BookingTracker) {
 function monthlyTable(m: MonthlyCapacity) {
   const latest = m.months[m.months.length - 1];
   const showPrem = m.lines.some((l) => l.premium != null);
+  const max = Math.max(0.01, ...m.lines.flatMap((l) => Object.values(l.byMonth).filter(ok)));
   const rows = m.lines
     .map(
       (l) =>
         `<tr>${cell(`<b>${e(l.label)}</b>${l.sub ? `<br>${muted(e(l.sub), 10)}` : ""}`, "left", "font-size:12px;line-height:15px;")}${m.months
           .map((mo) => {
             const v = l.byMonth[mo.key];
-            return cell(ok(v) && v > 0 ? `<b>${v.toFixed(2)}</b>` : muted("·"), "right", "font-size:12px;");
+            // Same heat shading as the daily tracker, on one scale across the table.
+            if (!(ok(v) && v > 0))
+              return `<td class="tv" align="right" style="font-size:12px;padding:6px 4px;border-bottom:1px solid ${C.border};color:#3B4B5B;">·</td>`;
+            const bg = heat(v / max, l.reverse);
+            return `<td class="tv" align="right" bgcolor="${bg}" style="font-size:12px;padding:6px 4px;border-bottom:1px solid ${C.border};"><b>${v.toFixed(2)}</b></td>`;
           })
           .join("")}${showPrem ? cell(l.premium == null ? muted("·") : l.premium === 0 ? "reserve" : `+${l.premium.toFixed(1)}%`, "right", `font-size:11px;color:${C.muted};`) : ""}</tr>`,
     )
@@ -304,6 +309,8 @@ export interface EmailOptions {
   dashboardUrl: string | null;
   /** cid images the sender attaches; a missing one is simply left out. */
   images: { demandChart: boolean; map: boolean };
+  /** Further chart screenshots per section (cid ids the sender attaches), shown at its end. */
+  extraImages?: Partial<Record<BriefSectionId, Array<{ id: string; alt: string }>>>;
 }
 
 export function renderEmail(b: Brief, opt: EmailOptions): { html: string; text: string } {
@@ -312,7 +319,10 @@ export function renderEmail(b: Brief, opt: EmailOptions): { html: string; text: 
   const built = new Map<BriefSectionId, string>();
   const section = (id: BriefSectionId, html: () => string, right = "") => {
     const s = has(id);
-    if (s) built.set(id, sectionHeader(s.n, s.title, right) + body(html()));
+    const extra = (opt.extraImages?.[id] ?? [])
+      .map((x) => `<div style="height:12px;line-height:12px;font-size:0;">&nbsp;</div>${image(x.id, x.alt)}`)
+      .join("");
+    if (s) built.set(id, sectionHeader(s.n, s.title, right) + body(html() + extra));
   };
 
   // 01 snapshot
