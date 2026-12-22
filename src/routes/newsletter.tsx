@@ -53,6 +53,8 @@ import {
   bookingSide,
   bookingTotals,
   dailyBookings as pickDailyBookings,
+  addMonths,
+  isMonthlyAuctionDay,
   type MonthlyBookingLine,
   type RbpTsoGroup,
 } from "@/lib/rbp/bookings";
@@ -475,6 +477,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
   });
   // Capacity booked in RBP Monthly auctions, current and next month. The next month is
   // auctioned on the third Monday (results ~17:00 CET); that day the send waits for them.
+  const monthlyAuctionDay = isMonthlyAuctionDay(today);
   const monthlyQ = useQuery({
     ...QUERY,
     queryKey: ["nl-rbp-monthly", today],
@@ -646,6 +649,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     netQ,
     pricesQ,
     rbpQ,
+    monthlyQ,
     storageQ,
     nomsQ,
     fxQ,
@@ -893,6 +897,8 @@ function Newsletter({ today, token }: { today: string; token: string }) {
   // their presence says nothing about the daily auctions; the send waits for this flag.
   const rbpD1Published =
     rbpQ.data?.dayAhead?.day === deliveryDay ? rbpQ.data.dayAhead.final : false;
+  // Points whose day-ahead rows RBP did not return (timeout, error): unknown, not "no booking".
+  const rbpFailedPoints = rbpQ.data?.dayAhead?.failedPoints ?? [];
   const kkdBookedD1 = (() => {
     const days = (rbpQ.data?.points ?? [])
       .filter((p) => p.corridor === "hu_rs_1")
@@ -1055,6 +1061,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     regionalQ.isError ? "regional ENTSOG" : null,
     pricesQ.isError ? "prices" : null,
     rbpQ.isError ? "RBP bookings" : null,
+    monthlyQ.isError ? "RBP monthly bookings" : null,
     storageQ.isError ? "AGSI storage" : null,
     huStorage.error ? "Srbijagas HU storage" : null,
     nomsQ.isError ? "MET nominations" : null,
@@ -1130,12 +1137,18 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     summary,
     awaiting,
     waitFor: [
-      ...(rbpD1Published ? [] : ["RBP day-ahead auction results for D+1"]),
-      // Third Monday: the next month's monthly auction results (~17:00 CET) must be in too.
-      ...(monthlyQ.data?.auctionDay && !monthlyQ.data.nextMonthFinal
-        ? [`RBP monthly auction results for ${monthName(monthlyQ.data.months[1])}`]
+      ...(rbpD1Published
+        ? []
+        : rbpFailedPoints.length
+          ? [`RBP day-ahead read failed for ${rbpFailedPoints.join(", ")}`]
+          : ["RBP day-ahead auction results for D+1"]),
+      // Third Monday (from the date, not the response): the next month's monthly auction
+      // results (~17:00 CET) must be confirmed final too, also when RBP cannot be read.
+      ...(monthlyAuctionDay && !monthlyQ.data?.nextMonthFinal
+        ? [`RBP monthly auction results for ${monthName(addMonths(today.slice(0, 7), 1))}`]
         : []),
     ],
+    rbpWarnings: [...(rbpQ.data?.warnings ?? []), ...(monthlyQ.data?.warnings ?? [])],
     missing,
     netIntoSerbia: net.net,
     netIntoSerbiaD1: expectD1.net,
@@ -1240,6 +1253,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
           today={today}
           deliveryDay={deliveryDay}
           unavailable={rbpQ.isError}
+          failedPoints={rbpFailedPoints}
         />
         {rbpQ.data && !rbpQ.data.allocationPublished && (
           <p className="mt-2 text-[11px] text-muted-foreground">
@@ -2066,12 +2080,15 @@ function DailyBookingsTable({
   today,
   deliveryDay,
   unavailable,
+  failedPoints = [],
 }: {
   bookings: ReturnType<typeof pickDailyBookings>;
   days: string[];
   today: string;
   deliveryDay: string;
   unavailable: boolean;
+  /** Points RBP could not be read for: their empty cells mean "unknown", not "no booking". */
+  failedPoints?: string[];
 }) {
   if (unavailable) return null;
   type Line = {
@@ -2127,7 +2144,13 @@ function DailyBookingsTable({
       <div className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
         Daily bookings tracker (RBP day-ahead) · Serbian points, both sides · mcm/d
       </div>
-      {bookings.length === 0 && (
+      {failedPoints.length > 0 && (
+        <p className="mt-1 text-[12px] font-medium text-amber-500">
+          RBP could not be read for {failedPoints.join(", ")}: day-ahead bookings there are unknown,
+          not zero.
+        </p>
+      )}
+      {bookings.length === 0 && failedPoints.length === 0 && (
         <p className="mt-1 text-[12px] text-muted-foreground">
           No daily booking on RBP in the last {days.length - 1} days or for {shortDay(deliveryDay)}{" "}
           (flow or reverse).

@@ -56,6 +56,8 @@ import {
   addMonths,
   isMonthlyAuctionDay,
   monthlyBookings,
+  dayAheadWithFailures,
+  withRetry,
   rbpDirection,
   RBP_KKD1,
 } from "../src/lib/rbp/bookings.ts";
@@ -424,4 +426,47 @@ test("monthly bookings: next month still open is pending, not booked", () => {
   );
   assert.equal(lines.length, 0);
   assert.deepEqual(state["2027-01"], { done: 0, pending: 1 });
+});
+
+// ------------------------------------------------------------------ RBP read failures
+
+test("D+1 is not final while a point's day-ahead read failed", () => {
+  const ok = { day: "2026-12-22", done: 4, pending: 0, expected: 4, final: true };
+  assert.equal(dayAheadWithFailures(ok, []).final, true);
+  const partial = dayAheadWithFailures(ok, ["Kiskundorozsma 1 (HU / RS)"]);
+  assert.equal(partial.final, false);
+  assert.deepEqual(partial.failedPoints, ["Kiskundorozsma 1 (HU / RS)"]);
+  // a pending status stays pending
+  assert.equal(dayAheadWithFailures({ ...ok, final: false }, []).final, false);
+});
+
+test("withRetry retries a failing RBP read and returns the first success", async () => {
+  let calls = 0;
+  const v = await withRetry(
+    async () => {
+      calls++;
+      if (calls < 3) throw new Error("HTTP 503");
+      return "rows";
+    },
+    2,
+    0,
+  );
+  assert.equal(v, "rows");
+  assert.equal(calls, 3);
+});
+
+test("withRetry gives up after the last retry and rethrows the error", async () => {
+  let calls = 0;
+  await assert.rejects(
+    withRetry(
+      async () => {
+        calls++;
+        throw new Error("timeout");
+      },
+      2,
+      0,
+    ),
+    /timeout/,
+  );
+  assert.equal(calls, 3);
 });

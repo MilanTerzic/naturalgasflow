@@ -416,6 +416,40 @@ export function dayAheadStatus(rows: RbpApiRow[], day: string): DayAheadStatus {
   return { day, done, pending, expected, final: done > 0 && pending === 0 && done >= expected };
 }
 
+/**
+ * Day-ahead status with the points whose RBP day-ahead read failed. A point that could not be
+ * read must never look like "nothing booked": the results are not final until every point
+ * was read, so the newsletter keeps waiting (and says which points are missing if time runs out).
+ */
+export function dayAheadWithFailures(
+  status: DayAheadStatus,
+  failedPoints: string[],
+): DayAheadStatus & { failedPoints: string[] } {
+  return { ...status, final: status.final && failedPoints.length === 0, failedPoints };
+}
+
+/**
+ * Runs `fn`, retrying up to `retries` more times when it throws (RBP times out under load,
+ * e.g. on monthly auction days). Waits `delayMs` × attempt between tries; rethrows the last error.
+ */
+export async function withRetry<T>(
+  fn: () => Promise<T>,
+  retries = 2,
+  delayMs = 1500,
+): Promise<T> {
+  let last: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      last = err;
+      if (attempt < retries && delayMs > 0)
+        await new Promise((r) => setTimeout(r, delayMs * (attempt + 1)));
+    }
+  }
+  throw last;
+}
+
 // ------------------------------------------------------------------ per-point totals, sides once
 
 /**
