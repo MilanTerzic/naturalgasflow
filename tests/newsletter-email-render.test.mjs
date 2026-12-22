@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assembleBrief } from "../src/lib/newsletter/brief.ts";
-import { renderEmail, sparkline } from "../src/lib/newsletter/email-render.ts";
+import { offeredShare, renderEmail, sparkline } from "../src/lib/newsletter/email-render.ts";
 import { demandChartSvg } from "../src/lib/newsletter/demand-chart.ts";
 import { withImages } from "../scripts/newsletter/email-html.mjs";
 import { D1, FLOW_DAY, TODAY, fixtureParts, fixtureTracker } from "./fixtures/newsletter-brief-input.mjs";
@@ -117,12 +117,16 @@ test("sparkline: scaled blocks, empty for fewer than two points", () => {
 test("email: native bookings tracker and monthly table are section 02; prices after storage", () => {
   const monthly = {
     months: [{ key: "2026-12", label: "Dec" }, { key: "2027-01", label: "Jan" }],
-    lines: [{ label: "Kiskundorozsma 1 HU→RS", sub: "FGSZ · HU side", byMonth: { "2026-12": 0.73, "2027-01": 0.5 }, premium: 0 }],
+    lines: [{ label: "Kiskundorozsma 1 HU→RS", sub: "FGSZ · HU side", byMonth: { "2026-12": 0.73, "2027-01": 0.5 }, offered: 2 }],
   };
   const { html, text } = render(make({ monthly, tracker: fixtureTracker() }));
   assert.doesNotMatch(html, /cid:bookings/);
   assert.match(html, /Daily bookings tracker · RBP day-ahead/);
   assert.match(html, /Monthly bookings · RBP monthly auctions/);
+  assert.match(html, /Jan % of offer/);
+  assert.match(html, /<b>25%<\/b><br><span[^>]*>of 2\.00</);
+  assert.doesNotMatch(html, /Prem\./);
+  assert.match(text, /25% of 2\.00 offered/);
   assert.match(html, /results not yet published/);
   assert.equal((html.match(/>0\.73</g) ?? []).length >= 8, true); // 7 tracker days + monthly
   const order = ["Market snapshot", "Capacity bookings, daily and monthly", "Daily bookings tracker", "Monthly bookings · RBP", "Serbian demand outlook", "Physical flows and capacity", "Serbian and regional gas storage", "Delivered gas prices", "Regional hub prices"];
@@ -163,7 +167,7 @@ test("email: chart screenshots go to the end of their own section, in section or
   assert.match(html, />09</); // news section shown for gas-to-power alone
 });
 
-test("email: daily and monthly bookings are columns filled to the booked volume, with an Outlook fallback", () => {
+test("email: daily and monthly bookings are columns as high as the booked volume, without CSS gradients", () => {
   const { html } = render(
     make({
       tracker: fixtureTracker(),
@@ -175,12 +179,12 @@ test("email: daily and monthly bookings are columns filled to the booked volume,
     }),
   );
   const row = html.slice(html.indexOf("Monthly bookings · RBP"));
-  const cellOf = (part, v) => part.match(new RegExp(`<td class="tv"[^>]*>${v}</td>`))?.[0] ?? "";
-  assert.match(cellOf(row, "2\\.77"), /bgcolor="#[0-9a-f]{6}".*linear-gradient\(to top,#2B5797 100%/);
-  assert.match(cellOf(row, "1\\.3[89]"), /linear-gradient\(to top,#6D3FA8 50%/); // reverse, half the max
+  assert.match(row, /height="40" bgcolor="#2B5797"[^>]*>2\.77</);
+  assert.match(row, /height="20" bgcolor="#6D3FA8"[^>]*>1\.3[89]</); // reverse, half the max
   const daily = html.slice(html.indexOf("Daily bookings tracker"), html.indexOf("Monthly bookings · RBP"));
-  assert.match(cellOf(daily, "0\\.73"), /#2B5797 100%/);
-  assert.match(cellOf(daily, "0\\.09"), /#2B5797 12%/);
+  assert.match(daily, /height="40" bgcolor="#2B5797"[^>]*>0\.73</);
+  assert.match(daily, />0\.09<\/td><\/tr><tr><td height="5" bgcolor="#2B5797"/); // too low for the figure: above
+  assert.doesNotMatch(html, /linear-gradient/);
 });
 
 test("email: a tiny booking shows as <0.01, never as 0.00", () => {
@@ -195,4 +199,13 @@ test("email: a tiny booking shows as <0.01, never as 0.00", () => {
   const part = html.slice(html.indexOf("Monthly bookings · RBP"), html.indexOf("Serbian demand outlook"));
   assert.match(part, /&lt;0\.01/);
   assert.doesNotMatch(part, />0\.00</);
+});
+
+test("share of offered: no rounding to 0% or 100%, unknown offer is not 0%", () => {
+  assert.equal(offeredShare(1.52, 2.54), "60%");
+  assert.equal(offeredShare(null, 2.33), "0%");
+  assert.equal(offeredShare(0.005, 2.33), "&lt;1%");
+  assert.equal(offeredShare(2.325, 2.33), "&gt;99%");
+  assert.equal(offeredShare(2.3295, 2.3295), "100%");
+  assert.equal(offeredShare(1, null), null);
 });

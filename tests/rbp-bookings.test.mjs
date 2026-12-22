@@ -377,14 +377,17 @@ test("monthly bookings: only booked borders, both months, next month state", () 
     ...over,
   });
   const rows = [
-    m({ auctionCode: "1", unitsAllocated: 320000, reservePriceExitTSO: 1, allocatedClearingUnitPriceExitTso: 1 }),
+    m({ auctionCode: "1", unitsAllocated: 320000, offeredCapacity: 640000, reservePriceExitTSO: 1, allocatedClearingUnitPriceExitTso: 1 }),
     m({
       auctionCode: "2",
       unitsAllocated: 160000,
+      offeredCapacity: 220000,
       capacityValidFromUTC: "2027-01-01T05:00:00",
       reservePriceExitTSO: 1,
       allocatedClearingUnitPriceExitTso: 1.1,
     }),
+    // same line, second auction with nothing booked: its offer still counts
+    m({ auctionCode: "2b", offeredCapacity: 100000, capacityValidFromUTC: "2027-01-01T05:00:00" }),
     // Kalotina auction closed with nothing allocated: left out
     m({
       auctionCode: "3",
@@ -407,7 +410,9 @@ test("monthly bookings: only booked borders, both months, next month state", () 
   near(lines[0].byMonth["2027-01"], (160000 * 24) / 10.55e6);
   assert.equal(lines[0].premiumByMonth["2027-01"], 10);
   assert.equal(lines[0].premiumByMonth["2026-12"], 0);
-  assert.deepEqual(state["2027-01"], { done: 2, pending: 0 });
+  assert.deepEqual(state["2027-01"], { done: 3, pending: 0 });
+  near(lines[0].offeredByMonth["2026-12"], (640000 * 24) / 10.55e6);
+  near(lines[0].offeredByMonth["2027-01"], (320000 * 24) / 10.55e6);
 });
 
 test("monthly bookings: next month still open is pending, not booked", () => {

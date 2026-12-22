@@ -663,6 +663,11 @@ export interface MonthlyBookingLine {
   byMonth: Record<string, number>;
   /** Clearing price over reserve, %, by month (volume-weighted); absent when not computable. */
   premiumByMonth: Record<string, number>;
+  /**
+   * Capacity offered in the line's closed auctions by month, mcm/d, including auctions where
+   * nothing was booked. Absent when there was no auction or RBP gave no offered volume.
+   */
+  offeredByMonth: Record<string, number>;
 }
 
 export interface MonthlyAuctionState {
@@ -689,6 +694,8 @@ export function monthlyBookings(
     string,
     MonthlyBookingLine & { _clr: Record<string, number>; _w: Record<string, number> }
   >();
+  // Offered per line and month; null once an auction of that line had no offered volume.
+  const offered = new Map<string, Record<string, number | null>>();
   const seen = new Set<string>();
   for (const r of rows) {
     if (r.productType !== "Monthly") continue;
@@ -704,12 +711,17 @@ export function monthlyBookings(
     state[month].done++;
     if (/cancel/i.test(r.status ?? "")) continue;
     const a = parseRbpRow({ ...r, unitsAllocated: r.unitsAllocated ?? 0 });
-    if (!a || !a.allocatedMcm || a.allocatedMcm <= 0) continue;
+    if (!a) continue;
     const tso = tsoGroup(a.offeringTso, a.point);
     if (!tso) continue;
     const dir = rbpDirection(a);
     const direction = dir ? `${dir.label} (${dir.reverse ? "reverse" : "flow"})` : "direction n/a";
     const key = `${a.point}|${direction}|${tso}`;
+    const off = offered.get(key) ?? {};
+    const before = off[month];
+    off[month] = before === null || a.offeredMcm == null ? null : (before ?? 0) + a.offeredMcm;
+    offered.set(key, off);
+    if (!a.allocatedMcm || a.allocatedMcm <= 0) continue;
     const cur = map.get(key) ?? {
       point: a.point,
       tso,
@@ -718,6 +730,7 @@ export function monthlyBookings(
       reverse: dir?.reverse ?? false,
       byMonth: {},
       premiumByMonth: {},
+      offeredByMonth: {},
       _clr: {},
       _w: {},
     };
@@ -730,14 +743,17 @@ export function monthlyBookings(
     }
     map.set(key, cur);
   }
-  const lines = [...map.values()].map(({ _clr, _w, ...l }) => {
+  const lines = [...map.entries()].map(([key, { _clr, _w, ...l }]) => {
     const byMonth: Record<string, number> = {};
     const premiumByMonth: Record<string, number> = {};
     for (const [m, v] of Object.entries(l.byMonth)) {
       byMonth[m] = +v.toFixed(4);
       if (_w[m] > 0) premiumByMonth[m] = +((_clr[m] / _w[m] - 1) * 100).toFixed(1);
     }
-    return { ...l, byMonth, premiumByMonth };
+    const offeredByMonth: Record<string, number> = {};
+    for (const [m, v] of Object.entries(offered.get(key) ?? {}))
+      if (v != null && v > 0) offeredByMonth[m] = +v.toFixed(4);
+    return { ...l, byMonth, premiumByMonth, offeredByMonth };
   });
   return { lines, state };
 }
