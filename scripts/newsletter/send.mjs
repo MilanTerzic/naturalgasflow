@@ -254,6 +254,24 @@ async function main() {
         2,
       ),
     );
+    // Rendered height of the email at desktop and phone widths, for before/after comparison.
+    const measure = await chromium.launch();
+    try {
+      for (const width of [720, 375]) {
+        const page = await measure.newPage({ viewport: { width, height: 800 } });
+        await page.goto(new URL("email-browser.html", dir).href);
+        await page.waitForLoadState("load");
+        const height = await page.evaluate(() => document.documentElement.scrollHeight);
+        console.log(`PREVIEW height @${width}px: ${height}px`);
+        await page.close();
+      }
+    } finally {
+      await measure.close();
+    }
+    const words = text.split(/\s+/).filter(Boolean).length;
+    console.log(
+      `PREVIEW subject: ${subject} | html ${Buffer.byteLength(html)} B | text ${words} words | images ${images.length}, ${imageBytes} B`,
+    );
     console.log(`Preview written (${images.length} images); nothing sent.`);
     return;
   }
