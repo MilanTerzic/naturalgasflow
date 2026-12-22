@@ -669,9 +669,10 @@ export function preheader(signals: Signal[], balance: ImportBalance): string {
 
 export const BRIEF_SECTIONS = [
   { id: "snapshot", title: "Market snapshot and key signals" },
+  { id: "bookings", title: "Capacity bookings, daily and monthly" },
   { id: "demand", title: "Serbian demand outlook" },
   { id: "balance", title: "Serbian gas balance and import requirements" },
-  { id: "flows", title: "Physical flows, bookings and capacity" },
+  { id: "flows", title: "Physical flows and capacity" },
   { id: "storage", title: "Serbian and regional gas storage" },
   { id: "delivered", title: "Delivered gas prices into Serbia" },
   { id: "hubs", title: "Regional hub prices and spreads" },
@@ -987,6 +988,7 @@ export function assembleBrief(i: AssembleInput): Brief {
   });
   const sections = visibleSections({
     snapshot: true,
+    bookings: i.tracker != null || !!(i.monthly?.lines.length || i.monthly?.incomplete?.length),
     demand: i.demand.rows.some((r) => ok(r.demand)),
     balance: ok(i.balance.imports),
     delivered: i.delivered.rows.some((r) => ok(r.delivered)),
