@@ -162,17 +162,24 @@ test("email: chart screenshots go to the end of their own section, in section or
   assert.match(html, />09</); // news section shown for gas-to-power alone
 });
 
-test("email: monthly bookings cells are heat-shaded like the daily tracker", () => {
+test("email: daily and monthly bookings are columns filled to the booked volume, with an Outlook fallback", () => {
   const { html } = render(
     make({
+      tracker: fixtureTracker(),
       monthly: {
         months: [{ key: "2026-12", label: "Dec" }, { key: "2027-01", label: "Jan" }],
-        lines: [{ label: "Kireevo BG→RS", byMonth: { "2026-12": 2.77, "2027-01": null } }],
+        lines: [{ label: "Kireevo BG→RS", byMonth: { "2026-12": 2.77, "2027-01": null } },
+          { label: "Kireevo RS→BG ↩", reverse: true, byMonth: { "2026-12": 1.385, "2027-01": null } }],
       },
     }),
   );
   const row = html.slice(html.indexOf("Monthly bookings · RBP"));
-  assert.match(row, /<td class="tv" align="right" bgcolor="#[0-9a-f]{6}"[^>]*><b>2\.77<\/b>/);
+  const cellOf = (part, v) => part.match(new RegExp(`<td class="tv"[^>]*>${v}</td>`))?.[0] ?? "";
+  assert.match(cellOf(row, "2\\.77"), /bgcolor="#[0-9a-f]{6}".*linear-gradient\(to top,#2B5797 100%/);
+  assert.match(cellOf(row, "1\\.3[89]"), /linear-gradient\(to top,#6D3FA8 50%/); // reverse, half the max
+  const daily = html.slice(html.indexOf("Daily bookings tracker"), html.indexOf("Monthly bookings · RBP"));
+  assert.match(cellOf(daily, "0\\.73"), /#2B5797 100%/);
+  assert.match(cellOf(daily, "0\\.09"), /#2B5797 12%/);
 });
 
 test("email: a tiny booking shows as <0.01, never as 0.00", () => {
