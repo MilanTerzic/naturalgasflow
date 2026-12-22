@@ -1243,7 +1243,12 @@ function Newsletter({ today, token, record }: { today: string; token: string; re
     const d = monthlyQ.data;
     if (!d) return null;
     const months = (d.state[d.months[1]]?.done ?? 0) > 0 ? d.months : d.months.slice(0, 1);
+    // A point RBP could not be read for is named, so a missing border is never read as "none".
+    const incomplete = RBP_SERBIAN_POINTS.filter((p) =>
+      d.warnings.some((w) => w.startsWith(`RBP ${p.name} `)),
+    ).map((p) => p.label);
     return {
+      incomplete: d.warnings.length ? (incomplete.length ? incomplete : ["some points"]) : undefined,
       months: months.map((m) => ({ key: m, label: monthName(m).split(" ")[0].slice(0, 3) })),
       lines: d.lines
         .filter((l: MonthlyBookingLine) => months.some((m) => (l.byMonth[m] ?? 0) > 0))

@@ -682,6 +682,8 @@ export type BriefSectionId = (typeof BRIEF_SECTIONS)[number]["id"];
 
 export interface MonthlyCapacity {
   months: Array<{ key: string; label: string }>;
+  /** Points RBP could not be read for: borders may be missing from `lines`. */
+  incomplete?: string[];
   lines: Array<{
     label: string;
     /** Offering TSO and side, e.g. "FGSZ · HU side". */

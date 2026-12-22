@@ -131,3 +131,15 @@ test("email: native bookings tracker and monthly table under flows; prices after
   assert.match(text, /Kiskundorozsma 1 HU→RS \(FGSZ\): 0\.73/);
   assert.ok(text.indexOf("06 DELIVERED") > text.indexOf("05 SERBIAN AND REGIONAL"));
 });
+
+test("email: monthly table warns when RBP could not be read for a point, even with no lines", () => {
+  const base = { months: [{ key: "2026-12", label: "Dec" }] };
+  const withLines = render(
+    make({ monthly: { ...base, incomplete: ["Kalotina / Dimitrovgrad"], lines: [{ label: "Kireevo BG→RS", byMonth: { "2026-12": 2.77 } }] } }),
+  ).html;
+  assert.match(withLines, /RBP could not be read for Kalotina \/ Dimitrovgrad: monthly bookings may be incomplete/);
+  const empty = render(make({ monthly: { ...base, incomplete: ["Kalotina / Dimitrovgrad"], lines: [] } })).html;
+  assert.match(empty, /monthly bookings may be incomplete/);
+  const fine = render(make({ monthly: { ...base, lines: [] } })).html;
+  assert.doesNotMatch(fine, /Monthly bookings · RBP/);
+});

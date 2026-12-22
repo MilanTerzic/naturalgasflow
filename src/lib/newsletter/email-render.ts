@@ -287,9 +287,12 @@ function monthlyTable(m: MonthlyCapacity) {
   return (
     `<div style="height:14px;line-height:14px;font-size:0;">&nbsp;</div>` +
     `<div style="font-size:11px;letter-spacing:.6px;text-transform:uppercase;color:${C.muted};font-weight:600;margin-bottom:2px;">Monthly bookings · RBP monthly auctions · mcm/d</div>` +
-    table(
+    (m.incomplete?.length
+      ? `<div style="font-size:12px;color:${C.warn};margin:2px 0 4px;">RBP could not be read for ${e(m.incomplete.join(", "))}: monthly bookings may be incomplete.</div>`
+      : "") +
+    (m.lines.length ? table(
       `<tr>${th("Point · side", "left")}${m.months.map((mo) => th(e(mo.label))).join("")}${showPrem ? th(`Prem. ${e(latest.label)}`) : ""}</tr>${rows}`,
-    ) +
+    ) : "") +
     note("Allocated capacity in force for the whole month; only borders with a booking. Premium = clearing price over reserve.")
   );
 }
@@ -481,7 +484,7 @@ export function renderEmail(b: Brief, opt: EmailOptions): { html: string; text: 
           `mcm/d, ENTSOG physical flow on gas day ${dm(f.net.day)}${b.dates.flowComplete ? "" : " (incomplete)"}; vs 7d = deviation from the 7 days before. Booked and Util. = firm booked and flow as % of firm technical capacity. D+1 DA = RBP day-ahead capacity for ${dm(b.dates.deliveryDay)} (larger side); "none" means no daily auction booking, not no supply.`,
         ) +
         (b.tracker ? trackerTable(b.tracker) : "") +
-        (b.monthly && b.monthly.lines.length ? monthlyTable(b.monthly) : "")
+        (b.monthly && (b.monthly.lines.length || b.monthly.incomplete?.length) ? monthlyTable(b.monthly) : "")
       );
     },
     `gas day ${dm(b.flows.net.day)} · mcm/d`,
