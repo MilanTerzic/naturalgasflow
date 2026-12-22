@@ -600,3 +600,110 @@ export function productReserves(
   }
   return [...out.values()];
 }
+
+// ------------------------------------------------------------------ monthly bookings
+
+/** "2026-12-21" → "2026-12"; month arithmetic on "YYYY-MM". */
+export function addMonths(month: string, n: number): string {
+  const [y, m] = month.split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + n, 1));
+  return d.toISOString().slice(0, 7);
+}
+
+/**
+ * Whether `day` is RBP's monthly auction day: the third Monday of the month (CAM calendar),
+ * when capacity for the next month is auctioned. Results are out around 17:00 CET.
+ */
+export function isMonthlyAuctionDay(day: string): boolean {
+  const d = new Date(`${day}T12:00:00Z`);
+  return d.getUTCDay() === 1 && d.getUTCDate() >= 15 && d.getUTCDate() <= 21;
+}
+
+export interface MonthlyBookingLine {
+  point: string;
+  tso: RbpTsoGroup;
+  side: "BG" | "RS" | "HU" | null;
+  direction: string;
+  reverse: boolean;
+  /** Allocated capacity by month ("YYYY-MM"), mcm/d. Months with nothing booked are absent. */
+  byMonth: Record<string, number>;
+  /** Clearing price over reserve, %, by month (volume-weighted); absent when not computable. */
+  premiumByMonth: Record<string, number>;
+}
+
+export interface MonthlyAuctionState {
+  /** Closed or cancelled monthly auctions for the month. */
+  done: number;
+  /** Monthly auctions for the month still open or scheduled. */
+  pending: number;
+}
+
+/**
+ * Capacity booked in RBP Monthly auctions for the given months, one line per point, direction
+ * and offering TSO (side). Only lines with an allocation > 0 in at least one month are returned:
+ * a border where nothing was booked is left out. Also returns, per month, how many auctions are
+ * final and how many are still pending (to know when the newest month's results are out).
+ */
+export function monthlyBookings(
+  rows: RbpApiRow[],
+  months: string[],
+): { lines: MonthlyBookingLine[]; state: Record<string, MonthlyAuctionState> } {
+  const want = new Set(months);
+  const state: Record<string, MonthlyAuctionState> = {};
+  for (const m of months) state[m] = { done: 0, pending: 0 };
+  const map = new Map<
+    string,
+    MonthlyBookingLine & { _clr: Record<string, number>; _w: Record<string, number> }
+  >();
+  const seen = new Set<string>();
+  for (const r of rows) {
+    if (r.productType !== "Monthly") continue;
+    const month = (r.capacityValidFromUTC ?? "").slice(0, 7);
+    if (!want.has(month)) continue;
+    const key0 = `${r.auctionCode}|${r.offeringTSO}`;
+    if (seen.has(key0)) continue;
+    seen.add(key0);
+    if (!DONE.test(r.status ?? "")) {
+      state[month].pending++;
+      continue;
+    }
+    state[month].done++;
+    if (/cancel/i.test(r.status ?? "")) continue;
+    const a = parseRbpRow({ ...r, unitsAllocated: r.unitsAllocated ?? 0 });
+    if (!a || !a.allocatedMcm || a.allocatedMcm <= 0) continue;
+    const tso = tsoGroup(a.offeringTso, a.point);
+    if (!tso) continue;
+    const dir = rbpDirection(a);
+    const direction = dir ? `${dir.label} (${dir.reverse ? "reverse" : "flow"})` : "direction n/a";
+    const key = `${a.point}|${direction}|${tso}`;
+    const cur = map.get(key) ?? {
+      point: a.point,
+      tso,
+      side: bookingSide(tso, a.point),
+      direction,
+      reverse: dir?.reverse ?? false,
+      byMonth: {},
+      premiumByMonth: {},
+      _clr: {},
+      _w: {},
+    };
+    cur.byMonth[month] = (cur.byMonth[month] ?? 0) + a.allocatedMcm;
+    const clearing = r.allocatedClearingUnitPriceExitTso ?? r.allocatedClearingUnitPriceEntryTso;
+    const reserve = r.reservePriceExitTSO ?? r.reservePriceEntryTSO;
+    if (typeof clearing === "number" && typeof reserve === "number" && reserve > 0) {
+      cur._clr[month] = (cur._clr[month] ?? 0) + (clearing / reserve) * a.allocatedMcm;
+      cur._w[month] = (cur._w[month] ?? 0) + a.allocatedMcm;
+    }
+    map.set(key, cur);
+  }
+  const lines = [...map.values()].map(({ _clr, _w, ...l }) => {
+    const byMonth: Record<string, number> = {};
+    const premiumByMonth: Record<string, number> = {};
+    for (const [m, v] of Object.entries(l.byMonth)) {
+      byMonth[m] = +v.toFixed(4);
+      if (_w[m] > 0) premiumByMonth[m] = +((_clr[m] / _w[m] - 1) * 100).toFixed(1);
+    }
+    return { ...l, byMonth, premiumByMonth };
+  });
+  return { lines, state };
+}

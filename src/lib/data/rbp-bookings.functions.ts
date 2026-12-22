@@ -10,6 +10,11 @@ import {
   aggregatePointByDay,
   dailyBookings,
   dayAheadStatus,
+  addMonths,
+  isMonthlyAuctionDay,
+  monthlyBookings,
+  type MonthlyAuctionState,
+  type MonthlyBookingLine,
   parseRbpRow,
   RBP_PRODUCTS,
   RBP_SERBIAN_POINTS,
@@ -305,5 +310,80 @@ export const fetchRbpProductReserves = createServerFn({ method: "POST" })
       warnings,
     };
     if (!warnings.length) reserveCache.set(key, { at: Date.now(), res });
+    return res;
+  });
+
+const monthlyCache = new Map<string, { at: number; ttl: number; res: RbpMonthlyBookingsResponse }>();
+
+export interface RbpMonthlyBookingsResponse {
+  /** Current month and the next one ("YYYY-MM"). */
+  months: string[];
+  /** Lines with capacity booked in a Monthly auction; borders with nothing booked are left out. */
+  lines: MonthlyBookingLine[];
+  state: Record<string, MonthlyAuctionState>;
+  /** True on the monthly auction day (third Monday) once the next month's results are final. */
+  auctionDay: boolean;
+  nextMonthFinal: boolean;
+  warnings: string[];
+}
+
+/**
+ * Capacity booked in RBP Monthly auctions for the current and the next month at the Serbian
+ * points, both sides. On the auction day (third Monday, results ~17:00 CET) RBP is re-read
+ * every few minutes until the next month's auctions are all closed.
+ */
+export const fetchRbpMonthlyBookings = createServerFn({ method: "POST" })
+  .inputValidator((d: { today: string; force?: number | boolean }) => d)
+  .handler(async ({ data }): Promise<RbpMonthlyBookingsResponse> => {
+    const hit = monthlyCache.get(data.today);
+    if (!data.force && hit && Date.now() - hit.at < hit.ttl) return hit.res;
+    const cur = data.today.slice(0, 7);
+    const months = [cur, addMonths(cur, 1)];
+    const warnings: string[] = [];
+    const rows: RbpApiRow[] = [];
+    await Promise.all(
+      RBP_SERBIAN_POINTS.map(async (p) => {
+        try {
+          const got = await fetchAll([
+            { property: "NetworkPointName", comparison: "eq", value: p.name },
+            { property: "ProductType", comparison: "eq", value: "Monthly" },
+            {
+              property: "CapacityValidFromUTC",
+              comparison: "gt",
+              value: `${shiftDay(`${cur}-01`, -1)}T00:00:00`,
+            },
+            {
+              property: "CapacityValidFromUTC",
+              comparison: "lt",
+              value: `${addMonths(cur, 2)}-01T00:00:00`,
+            },
+          ]);
+          rows.push(...got.filter((r) => r.networkPointName === p.name));
+        } catch (err) {
+          warnings.push(
+            `RBP ${p.name} Monthly: ${err instanceof Error ? err.message : "unavailable"}`,
+          );
+        }
+      }),
+    );
+    const { lines, state } = monthlyBookings(rows, months);
+    const next = state[months[1]];
+    const nextMonthFinal = next.done > 0 && next.pending === 0 && warnings.length === 0;
+    const auctionDay = isMonthlyAuctionDay(data.today);
+    const res: RbpMonthlyBookingsResponse = {
+      months,
+      lines,
+      state,
+      auctionDay,
+      nextMonthFinal,
+      warnings,
+    };
+    if (warnings.length) console.warn(`[rbp monthly] ${warnings.join(" | ")}`);
+    else
+      monthlyCache.set(data.today, {
+        at: Date.now(),
+        ttl: auctionDay && !nextMonthFinal ? TTL_PENDING_MS : TTL_MS,
+        res,
+      });
     return res;
   });
