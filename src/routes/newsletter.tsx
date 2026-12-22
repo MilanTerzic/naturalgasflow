@@ -32,6 +32,10 @@ import {
 import { fetchGasPrices, type HubPrices } from "@/lib/data/gas-prices.functions";
 import { fetchRbpBookings, fetchRbpMonthlyBookings } from "@/lib/data/rbp-bookings.functions";
 import {
+  BOOKING_TRACKER_LINES,
+  bookingSide,
+  bookingTotals,
+  type RbpTsoGroup,
   dailyBookings as pickDailyBookings,
   addMonths,
   isMonthlyAuctionDay,
@@ -1292,6 +1296,8 @@ function Newsletter({ today, token, record }: { today: string; token: string; re
   const emailImages = {
     demandChart: brief.sections.some((x) => x.id === "demand"),
     map: brief.sections.some((x) => x.id === "flows"),
+    // Daily (and monthly) RBP bookings tracker, as on the previous layout: an image under §06.
+    bookings: brief.sections.some((x) => x.id === "flows") && !rbpQ.isError,
   };
   const email = renderEmail(brief, {
     dashboardUrl: typeof window !== "undefined" ? `${window.location.origin}/` : null,
@@ -1351,6 +1357,7 @@ function Newsletter({ today, token, record }: { today: string; token: string; re
   const imageSections = [
     ...(emailImages.demandChart ? [{ id: "demand-chart", n: 1, title: "Demand outlook chart" }] : []),
     ...(emailImages.map ? [{ id: "map-flows", n: 2, title: "Flow map" }] : []),
+    ...(emailImages.bookings ? [{ id: "bookings", n: 3, title: "Bookings tracker" }] : []),
   ];
   const metadata = {
     today,
@@ -1431,6 +1438,32 @@ function Newsletter({ today, token, record }: { today: string; token: string; re
           initialView={{ k: 1.45, x: 150, y: 90 }}
         />
       </section>
+      {emailImages.bookings && (
+        <section data-shot="bookings" className="w-[688px] max-w-full rounded-lg border bg-card p-3">
+          <DailyBookingsTable
+            bookings={dailyBk}
+            days={bookingDays}
+            today={today}
+            deliveryDay={deliveryDay}
+            unavailable={rbpQ.isError}
+            failedPoints={rbpFailedPoints}
+          />
+          {rbpQ.data && !rbpQ.data.allocationPublished && (
+            <p className="mt-2 text-[11px] text-muted-foreground">
+              RBP published no allocation figures for the closed auctions in this window.
+            </p>
+          )}
+          {monthlyQ.data && (
+            <MonthlyBookingsTable
+              lines={monthlyQ.data.lines}
+              months={monthlyQ.data.months}
+              nextMonthOut={monthlyQ.data.state[monthlyQ.data.months[1]]?.done > 0}
+              auctionDay={monthlyQ.data.auctionDay}
+              unreadable={monthlyQ.data.warnings.length > 0}
+            />
+          )}
+        </section>
+      )}
     </Shell>
   );
 }
@@ -1472,3 +1505,290 @@ function monthName(month: string) {
 }
 
 type BalanceRows = ReturnType<typeof buildBalance>;
+
+/** Order rows by point, flow before reverse, so the same line is always in the same place. */
+const BOOKING_POINT_ORDER = ["Kireevo", "Kiskundorozsma 2", "Kalotina", "Kiskundorozsma 1"];
+// Sides in flow order within a point: BG exit before Gastrans/Transportgas entry, Gastrans
+// exit before FGSZ entry at KKD2, FGSZ exit before Transportgas entry at KKD1.
+const BOOKING_TSO_ORDER = ["Bulgartransgaz", "Gastrans", "FGSZ", "Transportgas Srbija"];
+
+function DailyBookingsTable({
+  bookings,
+  days,
+  today,
+  deliveryDay,
+  unavailable,
+  failedPoints = [],
+}: {
+  bookings: ReturnType<typeof pickDailyBookings>;
+  days: string[];
+  today: string;
+  deliveryDay: string;
+  unavailable: boolean;
+  /** Points RBP could not be read for: their empty cells mean "unknown", not "no booking". */
+  failedPoints?: string[];
+}) {
+  if (unavailable) return null;
+  type Line = {
+    key: string;
+    tso: string;
+    side: string | null;
+    point: string;
+    direction: string;
+    reverse: boolean;
+  };
+  const lines = new Map<string, Line>();
+  // Every point's flow direction, both sides, is listed even when nothing was booked.
+  for (const f of BOOKING_TRACKER_LINES) {
+    const key = `${f.tso}|${f.point}|${f.direction}`;
+    lines.set(key, {
+      key,
+      tso: f.tso,
+      side: bookingSide(f.tso, f.point),
+      point: shortPoint(f.point),
+      direction: f.direction,
+      reverse: false,
+    });
+  }
+  for (const b of bookings) {
+    const key = `${b.tso}|${b.point}|${b.direction}`;
+    if (!lines.has(key))
+      lines.set(key, {
+        key,
+        tso: b.tso,
+        side: bookingSide(b.tso as RbpTsoGroup, b.point),
+        point: shortPoint(b.point),
+        direction: b.direction,
+        reverse: b.reverse,
+      });
+  }
+  const rank = (l: Line) => {
+    const i = BOOKING_POINT_ORDER.findIndex((p) => l.point.startsWith(p));
+    return i < 0 ? BOOKING_POINT_ORDER.length : i;
+  };
+  const rows = [...lines.values()].sort(
+    (a, b) =>
+      rank(a) - rank(b) ||
+      Number(a.reverse) - Number(b.reverse) ||
+      BOOKING_TSO_ORDER.indexOf(a.tso) - BOOKING_TSO_ORDER.indexOf(b.tso) ||
+      a.key.localeCompare(b.key),
+  );
+  const cell = new Map(bookings.map((b) => [`${b.tso}|${b.point}|${b.direction}|${b.day}`, b.mcm]));
+  const value = (l: Line, d: string) => cell.get(`${l.key}|${d}`) ?? null;
+  const max = Math.max(0.01, ...bookings.map((b) => b.mcm));
+  const totals = bookingTotals(bookings, days);
+  return (
+    <div className="mt-4">
+      <div className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+        Daily bookings tracker (RBP day-ahead) · Serbian points, both sides · mcm/d
+      </div>
+      {failedPoints.length > 0 && (
+        <p className="mt-1 text-[12px] font-medium text-amber-500">
+          RBP could not be read for {failedPoints.join(", ")}: day-ahead bookings there are unknown,
+          not zero.
+        </p>
+      )}
+      {bookings.length === 0 && failedPoints.length === 0 && (
+        <p className="mt-1 text-[12px] text-muted-foreground">
+          No daily booking on RBP in the last {days.length - 1} days or for {shortDay(deliveryDay)}{" "}
+          (flow or reverse).
+        </p>
+      )}
+      {rows.length > 0 && (
+        <table className="mt-1 w-full table-fixed text-[12px]">
+          <thead className="text-[10px] tracking-wide text-muted-foreground uppercase">
+            <tr>
+              <th className="w-[26%] py-1 text-left">Point · direction</th>
+              {days.map((d) => (
+                <th
+                  key={d}
+                  className={`py-1 text-right ${d === deliveryDay ? "text-primary" : ""}`}
+                >
+                  {shortDay(d)}
+                  {d === today ? " ·T" : d === deliveryDay ? " ·D+1" : ""}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="num">
+            {rows.map((l) => (
+              <tr key={l.key} className="border-t">
+                <td className="py-1.5 pr-2 leading-tight">
+                  <span className="font-medium">{l.point}</span>{" "}
+                  <span style={{ color: l.reverse ? "#c77dff" : "#1e8fff" }}>
+                    {l.direction.replace(" (flow)", "").replace(" (reverse)", " ↩")}
+                  </span>
+                  <div className="text-[10px] text-muted-foreground">
+                    {l.tso}
+                    {l.side ? ` · ${l.side} side` : ""}
+                  </div>
+                </td>
+                {days.map((d) => {
+                  const v = value(l, d);
+                  const pct = v === null ? 0 : Math.max(6, (v / max) * 100);
+                  const color = l.reverse ? "199,125,255" : "30,143,255";
+                  return (
+                    <td
+                      key={d}
+                      className="px-0.5 py-1.5 text-right"
+                      style={{
+                        backgroundImage:
+                          v === null
+                            ? undefined
+                            : `linear-gradient(to top, rgba(${color},0.55) ${pct}%, transparent ${pct}%)`,
+                      }}
+                    >
+                      {v === null ? <span className="text-muted-foreground/50">·</span> : n2(v)}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+            <tr className="border-t font-semibold">
+              <td className="py-1.5 leading-tight">
+                Total booked
+                <div className="text-[10px] font-normal text-muted-foreground">
+                  each point once, larger side
+                </div>
+              </td>
+              {totals.map((t, i) => (
+                <td key={days[i]} className="px-0.5 py-1.5 text-right">
+                  {t > 0 ? n2(t) : "·"}
+                </td>
+              ))}
+            </tr>
+          </tbody>
+        </table>
+      )}
+      <p className="mt-1 text-[11px] text-muted-foreground">
+        Blue = flow direction, purple ↩ = reverse. Column fill height is the booked volume on one
+        common scale; · = no daily booking. Each border has two sides sold in separate RBP auctions
+        (BG side by Bulgartransgaz, HU side by FGSZ, RS side by Gastrans or Transportgas Srbija): a
+        bundled product shows the same volume on both, capacity bought on one side only shows on
+        that side. The total counts each point and direction once (the larger side). Closed
+        day-ahead auctions with a published allocation; within-day auctions and long-term contracts
+        outside RBP are not included. The newsletter is sent once all D+1 day-ahead results are
+        final.
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Capacity booked in RBP Monthly auctions, current and next month, both sides. Only borders
+ * with a booking are listed; the next month's column appears once its auction has closed
+ * (third Monday, ~17:00 CET).
+ */
+function MonthlyBookingsTable({
+  lines,
+  months,
+  nextMonthOut,
+  auctionDay,
+  unreadable,
+}: {
+  lines: MonthlyBookingLine[];
+  months: string[];
+  nextMonthOut: boolean;
+  auctionDay: boolean;
+  unreadable: boolean;
+}) {
+  const shown = nextMonthOut ? months : months.slice(0, 1);
+  const latest = shown[shown.length - 1];
+  const rank = (l: MonthlyBookingLine) => {
+    const i = BOOKING_POINT_ORDER.findIndex((p) => shortPoint(l.point).startsWith(p));
+    return i < 0 ? BOOKING_POINT_ORDER.length : i;
+  };
+  const rows = lines
+    .filter((l) => shown.some((m) => (l.byMonth[m] ?? 0) > 0))
+    .sort(
+      (a, b) =>
+        rank(a) - rank(b) ||
+        a.point.localeCompare(b.point) ||
+        Number(a.reverse) - Number(b.reverse) ||
+        BOOKING_TSO_ORDER.indexOf(a.tso) - BOOKING_TSO_ORDER.indexOf(b.tso),
+    );
+  const max = Math.max(0.01, ...rows.flatMap((l) => shown.map((m) => l.byMonth[m] ?? 0)));
+  return (
+    <div className="mt-5">
+      <div className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+        Monthly bookings (RBP monthly auctions) · Serbian points, both sides · mcm/d
+      </div>
+      {unreadable && (
+        <p className="mt-1 text-[12px] font-medium text-amber-500">
+          RBP could not be read for every point: monthly bookings may be incomplete.
+        </p>
+      )}
+      {rows.length === 0 ? (
+        <p className="mt-1 text-[12px] text-muted-foreground">
+          No capacity booked in RBP monthly auctions for {shown.map(monthName).join(" or ")}.
+        </p>
+      ) : (
+        <table className="mt-1 w-full table-fixed text-[12px]">
+          <thead className="text-[10px] tracking-wide text-muted-foreground uppercase">
+            <tr>
+              <th className="w-[40%] py-1 text-left">Point · direction</th>
+              {shown.map((m) => (
+                <th key={m} className={`py-1 text-right ${m === latest ? "text-foreground" : ""}`}>
+                  {monthName(m)}
+                </th>
+              ))}
+              <th className="py-1 text-right">Premium {monthName(latest).split(" ")[0]}</th>
+            </tr>
+          </thead>
+          <tbody className="num">
+            {rows.map((l) => {
+              const color = l.reverse ? "199,125,255" : "30,143,255";
+              const prem = l.premiumByMonth[latest];
+              return (
+                <tr key={`${l.point}|${l.direction}|${l.tso}`} className="border-t">
+                  <td className="py-1.5 pr-2 leading-tight">
+                    <span className="font-medium">{shortPoint(l.point)}</span>{" "}
+                    <span style={{ color: l.reverse ? "#c77dff" : "#1e8fff" }}>
+                      {l.direction.replace(" (flow)", "").replace(" (reverse)", " ↩")}
+                    </span>
+                    <div className="text-[10px] text-muted-foreground">
+                      {l.tso}
+                      {l.side ? ` · ${l.side} side` : ""}
+                    </div>
+                  </td>
+                  {shown.map((m) => {
+                    const v = l.byMonth[m] ?? 0;
+                    const pct = (v / max) * 100;
+                    return (
+                      <td
+                        key={m}
+                        className="px-0.5 py-1.5 text-right font-medium"
+                        style={{
+                          backgroundImage:
+                            v > 0
+                              ? `linear-gradient(to right, transparent ${100 - Math.max(6, pct)}%, rgba(${color},0.45) ${100 - Math.max(6, pct)}%)`
+                              : undefined,
+                        }}
+                      >
+                        {v > 0 ? n2(v) : <span className="text-muted-foreground/50">·</span>}
+                      </td>
+                    );
+                  })}
+                  <td className="py-1.5 text-right">
+                    {prem == null || !(l.byMonth[latest] > 0)
+                      ? "·"
+                      : prem === 0
+                        ? "at reserve"
+                        : `+${prem.toFixed(1)}%`}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      <p className="mt-1 text-[11px] text-muted-foreground">
+        Capacity allocated in RBP monthly auctions, in force for the whole month; only borders with
+        a booking are listed. The next month is auctioned on the third Monday (results ~17:00 CET)
+        {auctionDay && !nextMonthOut ? ", not yet published" : ""}. Each side of a border is its
+        own auction: a bundled product appears on both sides with the same volume. Premium =
+        clearing price over reserve price.
+      </p>
+    </div>
+  );
+}
