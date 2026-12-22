@@ -114,7 +114,7 @@ test("sparkline: scaled blocks, empty for fewer than two points", () => {
   assert.equal(sparkline([2, 2]), "▄▄");
 });
 
-test("email: native bookings tracker and monthly table under flows; prices after storage", () => {
+test("email: native bookings tracker and monthly table are section 02; prices after storage", () => {
   const monthly = {
     months: [{ key: "2026-12", label: "Dec" }, { key: "2027-01", label: "Jan" }],
     lines: [{ label: "Kiskundorozsma 1 HU→RS", sub: "FGSZ · HU side", byMonth: { "2026-12": 0.73, "2027-01": 0.5 }, premium: 0 }],
@@ -125,11 +125,12 @@ test("email: native bookings tracker and monthly table under flows; prices after
   assert.match(html, /Monthly bookings · RBP monthly auctions/);
   assert.match(html, /results not yet published/);
   assert.equal((html.match(/>0\.73</g) ?? []).length >= 8, true); // 7 tracker days + monthly
-  const order = ["Physical flows", "Daily bookings tracker", "Serbian and regional gas storage", "Delivered gas prices", "Regional hub prices"];
+  const order = ["Market snapshot", "Capacity bookings, daily and monthly", "Daily bookings tracker", "Monthly bookings · RBP", "Serbian demand outlook", "Physical flows and capacity", "Serbian and regional gas storage", "Delivered gas prices", "Regional hub prices"];
   const pos = order.map((t) => html.indexOf(t));
   assert.deepEqual([...pos].sort((a, b) => a - b), pos, pos.join(","));
   assert.match(text, /Kiskundorozsma 1 HU→RS \(FGSZ\): 0\.73/);
-  assert.ok(text.indexOf("06 DELIVERED") > text.indexOf("05 SERBIAN AND REGIONAL"));
+  assert.ok(text.indexOf("07 DELIVERED") > text.indexOf("06 SERBIAN AND REGIONAL"));
+  assert.ok(text.indexOf("02 CAPACITY BOOKINGS") > 0 && text.indexOf("Daily bookings (RBP") < text.indexOf("03 SERBIAN DEMAND"));
 });
 
 test("email: monthly table warns when RBP could not be read for a point, even with no lines", () => {
@@ -191,7 +192,7 @@ test("email: a tiny booking shows as <0.01, never as 0.00", () => {
       },
     }),
   );
-  const part = html.slice(html.indexOf("Monthly bookings · RBP"));
+  const part = html.slice(html.indexOf("Monthly bookings · RBP"), html.indexOf("Serbian demand outlook"));
   assert.match(part, /&lt;0\.01/);
   assert.doesNotMatch(part, />0\.00</);
 });

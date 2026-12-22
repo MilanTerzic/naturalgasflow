@@ -341,7 +341,16 @@ export function renderEmail(b: Brief, opt: EmailOptions): { html: string; text: 
   // 01 snapshot
   section("snapshot", () => kpiGrid(b.kpis) + signalList(b.signals));
 
-  // 02 demand
+  // 02 capacity bookings
+  section(
+    "bookings",
+    () =>
+      (b.tracker ? trackerTable(b.tracker) : "") +
+      (b.monthly && (b.monthly.lines.length || b.monthly.incomplete?.length) ? monthlyTable(b.monthly) : ""),
+    `day-ahead to ${dm(b.dates.deliveryDay)} · mcm/d`,
+  );
+
+  // demand
   section(
     "demand",
     () => {
@@ -505,9 +514,7 @@ export function renderEmail(b: Brief, opt: EmailOptions): { html: string; text: 
         table(head + rows + net) +
         note(
           `mcm/d, ENTSOG physical flow on gas day ${dm(f.net.day)}${b.dates.flowComplete ? "" : " (incomplete)"}; vs 7d = deviation from the 7 days before. Booked and Util. = firm booked and flow as % of firm technical capacity. D+1 DA = RBP day-ahead capacity for ${dm(b.dates.deliveryDay)} (larger side); "none" means no daily auction booking, not no supply.`,
-        ) +
-        (b.tracker ? trackerTable(b.tracker) : "") +
-        (b.monthly && (b.monthly.lines.length || b.monthly.incomplete?.length) ? monthlyTable(b.monthly) : "")
+        )
       );
     },
     `gas day ${dm(b.flows.net.day)} · mcm/d`,
@@ -646,6 +653,20 @@ export function renderText(b: Brief): string {
       );
     for (const s of b.signals) L.push(`${s.level === "critical" ? "!!" : "*"} ${s.text}`);
   }
+  if (has("bookings")) {
+    head("bookings");
+    if (b.tracker) {
+      L.push(`Daily bookings (RBP day-ahead), ${b.tracker.days.map(d2).join(" | ")}:`);
+      for (const l of b.tracker.lines.filter((x) => x.values.some((v) => ok(v) && v > 0)))
+        L.push(`  ${l.point} ${l.direction} (${l.tso}): ${l.values.map((v) => (ok(v) && v > 0 ? v.toFixed(2) : "·")).join(" | ")}`);
+      L.push(`  Total: ${b.tracker.totals.map((v) => (v > 0 ? v.toFixed(2) : "·")).join(" | ")}`);
+    }
+    if (b.monthly?.lines.length) {
+      L.push(`Monthly bookings (RBP), ${b.monthly.months.map((m) => m.label).join(" | ")}:`);
+      for (const l of b.monthly.lines)
+        L.push(`  ${l.label}${l.sub ? ` (${l.sub})` : ""}: ${b.monthly.months.map((m) => (ok(l.byMonth[m.key]) ? l.byMonth[m.key]!.toFixed(2) : "·")).join(" | ")}`);
+    }
+  }
   if (has("demand")) {
     head("demand");
     L.push("Gas day   Temp    Demand  dDoD   vs today");
@@ -667,17 +688,6 @@ export function renderText(b: Brief): string {
     for (const r of b.flows.rows)
       L.push(`${r.label} ${r.direction}: ${fx(r.flow, 2)} (${sgn(r.dev, 2)} vs 7d) · util ${ok(r.utilPct) ? `${Math.round(r.utilPct)}%` : "—"} · D+1 DA ${r.d1.status === "booked" ? fx(r.d1.mcm, 2) : r.d1.status}`);
     L.push(`Net into Serbia: ${fx(b.flows.net.net, 2)} (${sgn(b.flows.net.change, 2)} vs 7d), gas day ${dm(b.flows.net.day)}`);
-    if (b.tracker) {
-      L.push(`Daily bookings (RBP day-ahead), ${b.tracker.days.map(d2).join(" | ")}:`);
-      for (const l of b.tracker.lines.filter((x) => x.values.some((v) => ok(v) && v > 0)))
-        L.push(`  ${l.point} ${l.direction} (${l.tso}): ${l.values.map((v) => (ok(v) && v > 0 ? v.toFixed(2) : "·")).join(" | ")}`);
-      L.push(`  Total: ${b.tracker.totals.map((v) => (v > 0 ? v.toFixed(2) : "·")).join(" | ")}`);
-    }
-    if (b.monthly?.lines.length) {
-      L.push(`Monthly bookings (RBP), ${b.monthly.months.map((m) => m.label).join(" | ")}:`);
-      for (const l of b.monthly.lines)
-        L.push(`  ${l.label}${l.sub ? ` (${l.sub})` : ""}: ${b.monthly.months.map((m) => (ok(l.byMonth[m.key]) ? l.byMonth[m.key]!.toFixed(2) : "·")).join(" | ")}`);
-    }
   }
   if (has("storage")) {
     head("storage");

@@ -304,7 +304,7 @@ test("sections: empty ones hidden, the rest numbered 1..n in fixed order", () =>
     b.sections.map((s) => s.n),
     [1, 2, 3, 4, 5, 6, 7, 8],
   );
-  const v = visibleSections({ snapshot: true, demand: true, balance: false, delivered: true, hubs: false, flows: false, storage: false, arbitrage: false, news: true });
+  const v = visibleSections({ snapshot: true, bookings: false, demand: true, balance: false, delivered: true, hubs: false, flows: false, storage: false, arbitrage: false, news: true });
   assert.deepEqual(v.map((s) => [s.id, s.n]), [["snapshot", 1], ["demand", 2], ["delivered", 3], ["news", 4]]);
 });
 
