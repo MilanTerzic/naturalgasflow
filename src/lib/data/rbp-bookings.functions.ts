@@ -10,6 +10,8 @@ import {
   aggregatePointByDay,
   dailyBookings,
   dayAheadStatus,
+  dayAheadWithFailures,
+  withRetry,
   parseRbpRow,
   RBP_PRODUCTS,
   RBP_SERBIAN_POINTS,
@@ -44,8 +46,11 @@ export interface RbpBookingsResponse {
   points: RbpPointBookings[];
   /** False when RBP returned closed auctions but none carried an allocation field. */
   allocationPublished: boolean;
-  /** Day-ahead results status for the last gas day of the window (to − 1, normally D+1). */
-  dayAhead: DayAheadStatus;
+  /**
+   * Day-ahead results status for the last gas day of the window (to − 1, normally D+1).
+   * Not final while any point's day-ahead rows could not be read (`failedPoints`, labels).
+   */
+  dayAhead: DayAheadStatus & { failedPoints: string[] };
   warnings: string[];
   fetchedAt: string;
 }
@@ -79,13 +84,16 @@ async function post(body: unknown): Promise<{ success?: boolean; data?: RbpApiRo
 async function fetchAll(filter: unknown[]): Promise<RbpApiRow[]> {
   const out: RbpApiRow[] = [];
   for (let page = 0; page < MAX_PAGES; page++) {
-    const json = await post({
-      start: page * PAGE,
-      limit: PAGE,
-      sort: [{ property: "CapacityValidFromUTC", direction: "DESC" }],
-      filter,
+    const json = await withRetry(async () => {
+      const res = await post({
+        start: page * PAGE,
+        limit: PAGE,
+        sort: [{ property: "CapacityValidFromUTC", direction: "DESC" }],
+        filter,
+      });
+      if (!res.success) throw new Error("unsuccessful response");
+      return res;
     });
-    if (!json.success) throw new Error("unsuccessful response");
     const rows = json.data ?? [];
     out.push(...rows);
     if (rows.length < PAGE) break;
@@ -93,28 +101,37 @@ async function fetchAll(filter: unknown[]): Promise<RbpApiRow[]> {
   return out;
 }
 
-async function fetchPoint(point: string, from: string, to: string, warnings: string[]) {
+async function fetchPoint(
+  point: string,
+  from: string,
+  to: string,
+  warnings: string[],
+  failed: Set<string>,
+) {
   const window = [
     { property: "NetworkPointName", comparison: "eq", value: point },
     { property: "CapacityValidFromUTC", comparison: "lt", value: `${to}T00:00:00` },
     { property: "CapacityValidToUTC", comparison: "gt", value: `${from}T00:00:00` },
   ];
-  const rows: RbpApiRow[] = [];
-  for (const product of RBP_PRODUCTS) {
-    try {
-      rows.push(
-        ...(await fetchAll([
+  // Products are read in parallel: with retries, sequential reads of a point that keeps
+  // timing out would exceed the newsletter's 3-minute RBP deadline (4 × ~50 s).
+  const perProduct = await Promise.all(
+    RBP_PRODUCTS.map(async (product) => {
+      try {
+        return await fetchAll([
           ...window,
           { property: "ProductType", comparison: "eq", value: product },
-        ])),
-      );
-    } catch (err) {
-      warnings.push(
-        `RBP ${point} ${product}: ${err instanceof Error ? err.message : "unavailable"}`,
-      );
-    }
-  }
-  return rows;
+        ]);
+      } catch (err) {
+        failed.add(product);
+        warnings.push(
+          `RBP ${point} ${product}: ${err instanceof Error ? err.message : "unavailable"}`,
+        );
+        return [] as RbpApiRow[];
+      }
+    }),
+  );
+  return perProduct.flat();
 }
 
 /**
@@ -160,9 +177,12 @@ export const fetchRbpBookings = createServerFn({ method: "POST" })
     let closedSeen = 0;
     let fieldSeen = false;
     const allRaw: RbpApiRow[] = [];
+    const failedPoints: string[] = [];
     const points = await Promise.all(
       RBP_SERBIAN_POINTS.map(async (p) => {
-        const raw = await fetchPoint(p.name, data.from, data.to, warnings);
+        const failed = new Set<string>();
+        const raw = await fetchPoint(p.name, data.from, data.to, warnings, failed);
+        if (failed.has("Day ahead")) failedPoints.push(p.label);
         allRaw.push(...raw.filter((r) => r.networkPointName === p.name));
         for (const r of raw) {
           if (/closed|finished|allocated/i.test(r.status ?? "")) {
@@ -192,7 +212,11 @@ export const fetchRbpBookings = createServerFn({ method: "POST" })
       }),
     );
 
-    const dayAhead = dayAheadStatus(allRaw, shiftDay(data.to, -1));
+    const dayAhead = dayAheadWithFailures(
+      dayAheadStatus(allRaw, shiftDay(data.to, -1)),
+      failedPoints,
+    );
+    if (warnings.length) console.warn(`[rbp] ${warnings.join(" | ")}`);
     const res: RbpBookingsResponse = {
       points,
       allocationPublished: closedSeen === 0 || fieldSeen,
@@ -203,7 +227,8 @@ export const fetchRbpBookings = createServerFn({ method: "POST" })
     // Short TTL only while tomorrow's (or today's) results are still coming in.
     const tomorrow = shiftDay(new Date().toISOString().slice(0, 10), 1);
     const waiting = !dayAhead.final && dayAhead.day <= tomorrow;
-    if (closedSeen > 0)
+    // A partial read is never cached: the next request must try RBP again.
+    if (closedSeen > 0 && warnings.length === 0)
       cache.set(key, { at: Date.now(), ttl: waiting ? TTL_PENDING_MS : TTL_MS, res });
     return res;
   });
