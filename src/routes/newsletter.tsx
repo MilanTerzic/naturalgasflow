@@ -47,13 +47,15 @@ import {
   fetchEntsogRegionalFlows,
 } from "@/lib/data/entsog-regional.functions";
 import { fetchGasPrices, type HubPrices } from "@/lib/data/gas-prices.functions";
-import { fetchRbpAuctionDay, fetchRbpBookings } from "@/lib/data/rbp-bookings.functions";
+import { fetchRbpBookings, fetchRbpMonthlyBookings } from "@/lib/data/rbp-bookings.functions";
 import {
   BOOKING_TRACKER_LINES,
   bookingSide,
   bookingTotals,
   dailyBookings as pickDailyBookings,
-  type AuctionDayResult,
+  addMonths,
+  isMonthlyAuctionDay,
+  type MonthlyBookingLine,
   type RbpTsoGroup,
 } from "@/lib/rbp/bookings";
 import { fetchBelgradeTemperaturesWithBrowserFallback } from "@/lib/data/temperatures-browser";
@@ -473,11 +475,14 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     queryFn: () =>
       deadline(fetchRbpBookings({ data: { from, to: addDaysISO(today, 2) } }), 3 * MIN, "RBP"),
   });
-  // Monthly auctions run on one day a month (third Monday); their results are shown only then.
-  const monthlyAuctionQ = useQuery({
+  // Capacity booked in RBP Monthly auctions, current and next month. The next month is
+  // auctioned on the third Monday (results ~17:00 CET); that day the send waits for them.
+  const monthlyAuctionDay = isMonthlyAuctionDay(today);
+  const monthlyQ = useQuery({
     ...QUERY,
     queryKey: ["nl-rbp-monthly", today],
-    queryFn: () => deadline(fetchRbpAuctionDay({ data: { day: today } }), 2 * MIN, "RBP monthly"),
+    queryFn: () =>
+      deadline(fetchRbpMonthlyBookings({ data: { today } }), 2 * MIN, "RBP monthly"),
   });
   const storageQ = useQuery({
     ...QUERY,
@@ -644,6 +649,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     netQ,
     pricesQ,
     rbpQ,
+    monthlyQ,
     storageQ,
     nomsQ,
     fxQ,
@@ -1055,6 +1061,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     regionalQ.isError ? "regional ENTSOG" : null,
     pricesQ.isError ? "prices" : null,
     rbpQ.isError ? "RBP bookings" : null,
+    monthlyQ.isError ? "RBP monthly bookings" : null,
     storageQ.isError ? "AGSI storage" : null,
     huStorage.error ? "Srbijagas HU storage" : null,
     nomsQ.isError ? "MET nominations" : null,
@@ -1129,12 +1136,19 @@ function Newsletter({ today, token }: { today: string; token: string }) {
     sections: NEWSLETTER_SECTIONS.map((s, i) => ({ id: s.id, n: i + 1, title: s.title })),
     summary,
     awaiting,
-    waitFor: rbpD1Published
-      ? []
-      : rbpFailedPoints.length
-        ? [`RBP day-ahead read failed for ${rbpFailedPoints.join(", ")}`]
-        : ["RBP day-ahead auction results for D+1"],
-    rbpWarnings: rbpQ.data?.warnings ?? [],
+    waitFor: [
+      ...(rbpD1Published
+        ? []
+        : rbpFailedPoints.length
+          ? [`RBP day-ahead read failed for ${rbpFailedPoints.join(", ")}`]
+          : ["RBP day-ahead auction results for D+1"]),
+      // Third Monday (from the date, not the response): the next month's monthly auction
+      // results (~17:00 CET) must be confirmed final too, also when RBP cannot be read.
+      ...(monthlyAuctionDay && !monthlyQ.data?.nextMonthFinal
+        ? [`RBP monthly auction results for ${monthName(addMonths(today.slice(0, 7), 1))}`]
+        : []),
+    ],
+    rbpWarnings: [...(rbpQ.data?.warnings ?? []), ...(monthlyQ.data?.warnings ?? [])],
     missing,
     netIntoSerbia: net.net,
     netIntoSerbiaD1: expectD1.net,
@@ -1231,7 +1245,7 @@ function Newsletter({ today, token }: { today: string; token: string }) {
       <Section
         shot="bookings"
         title="Daily bookings tracker"
-        subtitle="RBP day-ahead · Kireevo, Kiskundorozsma 2, Serbia VP, Kalotina, Kiskundorozsma 1 · both sides · mcm/d"
+        subtitle="RBP day-ahead and monthly · Kireevo, Kiskundorozsma 2, Serbia VP, Kalotina, Kiskundorozsma 1 · both sides · mcm/d"
       >
         <DailyBookingsTable
           bookings={dailyBk}
@@ -1246,8 +1260,14 @@ function Newsletter({ today, token }: { today: string; token: string }) {
             RBP published no allocation figures for the closed auctions in this window.
           </p>
         )}
-        {(monthlyAuctionQ.data?.results.length ?? 0) > 0 && (
-          <MonthlyAuctionTable results={monthlyAuctionQ.data!.results} />
+        {monthlyQ.data && (
+          <MonthlyBookingsTable
+            lines={monthlyQ.data.lines}
+            months={monthlyQ.data.months}
+            nextMonthOut={monthlyQ.data.state[monthlyQ.data.months[1]]?.done > 0}
+            auctionDay={monthlyQ.data.auctionDay}
+            unreadable={monthlyQ.data.warnings.length > 0}
+          />
         )}
       </Section>
 
@@ -2216,118 +2236,129 @@ function DailyBookingsTable({
   );
 }
 
-/** "2026/2027 JAN" → "January 2027". */
-function instrumentLabel(instrument: string) {
-  const m = /(\d{4})\/(\d{4})\s+([A-Z]{3})/i.exec(instrument);
-  if (!m) return instrument;
-  const months = [
-    "JAN",
-    "FEB",
-    "MAR",
-    "APR",
-    "MAY",
-    "JUN",
-    "JUL",
-    "AUG",
-    "SEP",
-    "OCT",
-    "NOV",
-    "DEC",
-  ];
-  const i = months.indexOf(m[3].toUpperCase());
-  if (i < 0) return instrument;
-  // Gas year Oct–Sep: Oct–Dec belong to the first year, Jan–Sep to the second.
-  const year = i >= 9 ? m[1] : m[2];
-  return `${new Date(Date.UTC(2000, i, 1)).toLocaleString("en-GB", { month: "long", timeZone: "UTC" })} ${year}`;
+/** "2027-01" → "January 2027". */
+function monthName(month: string) {
+  return new Date(`${month}-01T12:00:00Z`).toLocaleString("en-GB", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
 }
 
-/** Monthly RBP auction results of the day, both sides of every Serbian point. */
-function MonthlyAuctionTable({ results }: { results: AuctionDayResult[] }) {
-  const rank = (r: AuctionDayResult) => {
-    const i = BOOKING_POINT_ORDER.findIndex((p) => shortPoint(r.point).startsWith(p));
+/**
+ * Capacity booked in RBP Monthly auctions, current and next month, both sides. Only borders
+ * with a booking are listed; the next month's column appears once its auction has closed
+ * (third Monday, ~17:00 CET).
+ */
+function MonthlyBookingsTable({
+  lines,
+  months,
+  nextMonthOut,
+  auctionDay,
+  unreadable,
+}: {
+  lines: MonthlyBookingLine[];
+  months: string[];
+  nextMonthOut: boolean;
+  auctionDay: boolean;
+  unreadable: boolean;
+}) {
+  const shown = nextMonthOut ? months : months.slice(0, 1);
+  const latest = shown[shown.length - 1];
+  const rank = (l: MonthlyBookingLine) => {
+    const i = BOOKING_POINT_ORDER.findIndex((p) => shortPoint(l.point).startsWith(p));
     return i < 0 ? BOOKING_POINT_ORDER.length : i;
   };
-  const rows = [...results].sort(
-    (a, b) =>
-      rank(a) - rank(b) ||
-      a.point.localeCompare(b.point) ||
-      Number(a.reverse) - Number(b.reverse) ||
-      BOOKING_TSO_ORDER.indexOf(a.tso) - BOOKING_TSO_ORDER.indexOf(b.tso),
-  );
-  const product = instrumentLabel(rows.find((r) => r.instrument)?.instrument ?? "");
-  const max = Math.max(0.01, ...rows.map((r) => r.allocatedMcm));
+  const rows = lines
+    .filter((l) => shown.some((m) => (l.byMonth[m] ?? 0) > 0))
+    .sort(
+      (a, b) =>
+        rank(a) - rank(b) ||
+        a.point.localeCompare(b.point) ||
+        Number(a.reverse) - Number(b.reverse) ||
+        BOOKING_TSO_ORDER.indexOf(a.tso) - BOOKING_TSO_ORDER.indexOf(b.tso),
+    );
+  const max = Math.max(0.01, ...rows.flatMap((l) => shown.map((m) => l.byMonth[m] ?? 0)));
   return (
     <div className="mt-5">
       <div className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-        Monthly auction results today (RBP) · {product} · both sides · mcm/d
+        Monthly bookings (RBP monthly auctions) · Serbian points, both sides · mcm/d
       </div>
-      <table className="mt-1 w-full table-fixed text-[12px]">
-        <thead className="text-[10px] tracking-wide text-muted-foreground uppercase">
-          <tr>
-            <th className="w-[34%] py-1 text-left">Point · direction</th>
-            <th className="py-1 text-right">Offered</th>
-            <th className="py-1 text-right">Allocated</th>
-            <th className="py-1 text-right">Sold</th>
-            <th className="py-1 text-right">Reserve €/MWh</th>
-            <th className="py-1 text-right">Premium</th>
-          </tr>
-        </thead>
-        <tbody className="num">
-          {rows.map((r) => {
-            const pct = (r.allocatedMcm / max) * 100;
-            const color = r.reverse ? "199,125,255" : "30,143,255";
-            const sold = r.offeredMcm > 0 ? (r.allocatedMcm / r.offeredMcm) * 100 : null;
-            return (
-              <tr key={`${r.point}|${r.direction}|${r.tso}`} className="border-t">
-                <td className="py-1.5 pr-2 leading-tight">
-                  <span className="font-medium">{shortPoint(r.point)}</span>{" "}
-                  <span style={{ color: r.reverse ? "#c77dff" : "#1e8fff" }}>
-                    {r.direction.replace(" (flow)", "").replace(" (reverse)", " ↩")}
-                  </span>
-                  <div className="text-[10px] text-muted-foreground">
-                    {r.tso}
-                    {r.side ? ` · ${r.side} side` : ""}
-                  </div>
-                </td>
-                <td className="py-1.5 text-right">{n2(r.offeredMcm)}</td>
-                <td
-                  className="px-0.5 py-1.5 text-right font-medium"
-                  style={{
-                    backgroundImage:
-                      r.allocatedMcm > 0
-                        ? `linear-gradient(to right, transparent ${100 - Math.max(6, pct)}%, rgba(${color},0.45) ${100 - Math.max(6, pct)}%)`
-                        : undefined,
-                  }}
-                >
-                  {r.allocatedMcm > 0 ? (
-                    n2(r.allocatedMcm)
-                  ) : (
-                    <span className="text-muted-foreground/50">·</span>
-                  )}
-                </td>
-                <td className="py-1.5 text-right">
-                  {sold === null || r.allocatedMcm === 0 ? "·" : `${Math.round(sold)}%`}
-                </td>
-                <td className="py-1.5 text-right">
-                  {r.reserveEurMwh == null ? "—" : r.reserveEurMwh.toFixed(2)}
-                </td>
-                <td className="py-1.5 text-right">
-                  {r.premiumPct == null
-                    ? "·"
-                    : r.premiumPct === 0
-                      ? "at reserve"
-                      : `+${r.premiumPct.toFixed(1)}%`}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      {unreadable && (
+        <p className="mt-1 text-[12px] font-medium text-amber-500">
+          RBP could not be read for every point: monthly bookings may be incomplete.
+        </p>
+      )}
+      {rows.length === 0 ? (
+        <p className="mt-1 text-[12px] text-muted-foreground">
+          No capacity booked in RBP monthly auctions for {shown.map(monthName).join(" or ")}.
+        </p>
+      ) : (
+        <table className="mt-1 w-full table-fixed text-[12px]">
+          <thead className="text-[10px] tracking-wide text-muted-foreground uppercase">
+            <tr>
+              <th className="w-[40%] py-1 text-left">Point · direction</th>
+              {shown.map((m) => (
+                <th key={m} className={`py-1 text-right ${m === latest ? "text-foreground" : ""}`}>
+                  {monthName(m)}
+                </th>
+              ))}
+              <th className="py-1 text-right">Premium {monthName(latest).split(" ")[0]}</th>
+            </tr>
+          </thead>
+          <tbody className="num">
+            {rows.map((l) => {
+              const color = l.reverse ? "199,125,255" : "30,143,255";
+              const prem = l.premiumByMonth[latest];
+              return (
+                <tr key={`${l.point}|${l.direction}|${l.tso}`} className="border-t">
+                  <td className="py-1.5 pr-2 leading-tight">
+                    <span className="font-medium">{shortPoint(l.point)}</span>{" "}
+                    <span style={{ color: l.reverse ? "#c77dff" : "#1e8fff" }}>
+                      {l.direction.replace(" (flow)", "").replace(" (reverse)", " ↩")}
+                    </span>
+                    <div className="text-[10px] text-muted-foreground">
+                      {l.tso}
+                      {l.side ? ` · ${l.side} side` : ""}
+                    </div>
+                  </td>
+                  {shown.map((m) => {
+                    const v = l.byMonth[m] ?? 0;
+                    const pct = (v / max) * 100;
+                    return (
+                      <td
+                        key={m}
+                        className="px-0.5 py-1.5 text-right font-medium"
+                        style={{
+                          backgroundImage:
+                            v > 0
+                              ? `linear-gradient(to right, transparent ${100 - Math.max(6, pct)}%, rgba(${color},0.45) ${100 - Math.max(6, pct)}%)`
+                              : undefined,
+                        }}
+                      >
+                        {v > 0 ? n2(v) : <span className="text-muted-foreground/50">·</span>}
+                      </td>
+                    );
+                  })}
+                  <td className="py-1.5 text-right">
+                    {prem == null || !(l.byMonth[latest] > 0)
+                      ? "·"
+                      : prem === 0
+                        ? "at reserve"
+                        : `+${prem.toFixed(1)}%`}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
       <p className="mt-1 text-[11px] text-muted-foreground">
-        Shown only on the day RBP runs the monthly auctions (CAM calendar, third Monday). Each side
-        of a border is its own auction: a bundled product appears on both sides with the same
-        volume. · = nothing allocated. Premium = clearing price over reserve price; reserve in €/MWh
-        as RBP converts it (— where RBP gives no conversion).
+        Capacity allocated in RBP monthly auctions, in force for the whole month; only borders with
+        a booking are listed. The next month is auctioned on the third Monday (results ~17:00 CET)
+        {auctionDay && !nextMonthOut ? ", not yet published" : ""}. Each side of a border is its
+        own auction: a bundled product appears on both sides with the same volume. Premium =
+        clearing price over reserve price.
       </p>
     </div>
   );

@@ -53,6 +53,9 @@ import {
   bookingTotals,
   dailyBookings,
   dayAheadStatus,
+  addMonths,
+  isMonthlyAuctionDay,
+  monthlyBookings,
   dayAheadWithFailures,
   withRetry,
   rbpDirection,
@@ -347,6 +350,82 @@ test("product reserves: per point, side and direction; cancelled rows ignored", 
     [2.2184, "RSD", "Gastrans→Transportgas (flow)"],
   );
   assert.equal(res.find((r) => r.side === "Gastrans").rbpEurMwh, 0.645);
+});
+
+// ------------------------------------------------------------------ monthly bookings
+
+test("monthly auction day is the third Monday", () => {
+  assert.equal(isMonthlyAuctionDay("2026-12-21"), true); // Jan 2027 auction
+  assert.equal(isMonthlyAuctionDay("2026-12-14"), false); // second Monday
+  assert.equal(isMonthlyAuctionDay("2026-12-22"), false);
+  assert.equal(isMonthlyAuctionDay("2027-01-18"), true);
+  assert.equal(addMonths("2026-12", 1), "2027-01");
+  assert.equal(addMonths("2026-12", 2), "2027-02");
+});
+
+test("monthly bookings: only booked borders, both months, next month state", () => {
+  const m = (over) => ({
+    productType: "Monthly",
+    status: "Closed",
+    capacityValidFromUTC: "2026-12-01T05:00:00",
+    capacityValidToUTC: "2027-01-01T05:00:00",
+    reservePriceUnitExitTSO: "kWh/h/month",
+    exitTSOName: "FGSZ Zrt.",
+    entryTSOName: "Transportgas Srbija doo",
+    offeringTSO: "FGSZ.TSO",
+    networkPointName: RBP_KKD1,
+    ...over,
+  });
+  const rows = [
+    m({ auctionCode: "1", unitsAllocated: 320000, reservePriceExitTSO: 1, allocatedClearingUnitPriceExitTso: 1 }),
+    m({
+      auctionCode: "2",
+      unitsAllocated: 160000,
+      capacityValidFromUTC: "2027-01-01T05:00:00",
+      reservePriceExitTSO: 1,
+      allocatedClearingUnitPriceExitTso: 1.1,
+    }),
+    // Kalotina auction closed with nothing allocated: left out
+    m({
+      auctionCode: "3",
+      networkPointName: "Kalotina (BG)/Dimitrovgrad (RS)",
+      exitTSOName: "Bulgartransgaz EAD",
+      offeringTSO: "Transportgas Srbija doo",
+      reservePriceUnitExitTSO: null,
+      reservePriceUnitEntryTSO: "kWh/d/month",
+      unitsAllocated: undefined,
+      capacityValidFromUTC: "2027-01-01T05:00:00",
+    }),
+    // day-ahead rows are ignored
+    m({ auctionCode: "4", productType: "Day ahead", unitsAllocated: 999999 }),
+  ];
+  const { lines, state } = monthlyBookings(rows, ["2026-12", "2027-01"]);
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].tso, "FGSZ");
+  assert.equal(lines[0].direction, "HU→RS (flow)");
+  near(lines[0].byMonth["2026-12"], (320000 * 24) / 10.55e6);
+  near(lines[0].byMonth["2027-01"], (160000 * 24) / 10.55e6);
+  assert.equal(lines[0].premiumByMonth["2027-01"], 10);
+  assert.equal(lines[0].premiumByMonth["2026-12"], 0);
+  assert.deepEqual(state["2027-01"], { done: 2, pending: 0 });
+});
+
+test("monthly bookings: next month still open is pending, not booked", () => {
+  const { lines, state } = monthlyBookings(
+    [
+      {
+        auctionCode: "9",
+        productType: "Monthly",
+        status: "Open",
+        networkPointName: RBP_KKD1,
+        capacityValidFromUTC: "2027-01-01T05:00:00",
+        offeringTSO: "FGSZ.TSO",
+      },
+    ],
+    ["2026-12", "2027-01"],
+  );
+  assert.equal(lines.length, 0);
+  assert.deepEqual(state["2027-01"], { done: 0, pending: 1 });
 });
 
 // ------------------------------------------------------------------ RBP read failures
