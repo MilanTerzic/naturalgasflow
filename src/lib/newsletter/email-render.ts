@@ -218,7 +218,7 @@ export interface EmailOptions {
   /** Signed-in dashboard (no newsletter token). */
   dashboardUrl: string | null;
   /** cid images the sender attaches; a missing one is simply left out. */
-  images: { demandChart: boolean; map: boolean };
+  images: { demandChart: boolean; map: boolean; bookings?: boolean };
 }
 
 export function renderEmail(b: Brief, opt: EmailOptions): { html: string; text: string } {
@@ -394,7 +394,10 @@ export function renderEmail(b: Brief, opt: EmailOptions): { html: string; text: 
           ? `${image("map-flows", `Physical gas flows around Serbia, gas day ${dm(f.net.day)}`, 560)}<div style="height:8px;line-height:8px;font-size:0;">&nbsp;</div>`
           : "") +
         table(head + rows + net) +
-        (b.monthly && b.monthly.lines.length
+        (opt.images.bookings
+          ? `<div style="height:10px;line-height:10px;font-size:0;">&nbsp;</div>${image("bookings", `RBP daily bookings tracker, last 7 gas days and ${dm(b.dates.deliveryDay)}, and monthly capacity bookings, Serbian points, both sides, mcm/d`)}`
+          : "") +
+        (!opt.images.bookings && b.monthly && b.monthly.lines.length
           ? `<div style="margin-top:10px;">${table(
               `<tr>${th("Monthly capacity on RBP", "left")}${b.monthly.months.map((m) => th(m.label)).join("")}</tr>` +
                 b.monthly.lines

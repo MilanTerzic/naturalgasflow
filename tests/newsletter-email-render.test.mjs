@@ -113,3 +113,20 @@ test("sparkline: scaled blocks, empty for fewer than two points", () => {
   assert.equal(sparkline([5]), "");
   assert.equal(sparkline([2, 2]), "▄▄");
 });
+
+test("email: bookings tracker image under flows replaces the compact monthly table", () => {
+  const monthly = {
+    months: [{ key: "2026-12", label: "Dec" }],
+    lines: [{ label: "Kiskundorozsma 1 HU→RS · FGSZ", byMonth: { "2026-12": 0.73 } }],
+  };
+  const without = render(make({ monthly })).html;
+  assert.match(without, /Monthly capacity on RBP/);
+  assert.doesNotMatch(without, /cid:bookings/);
+  const withImg = render(make({ monthly }), {
+    images: { demandChart: true, map: true, bookings: true },
+  }).html;
+  assert.match(withImg, /src="cid:bookings"/);
+  assert.match(withImg, /alt="RBP daily bookings tracker/);
+  assert.doesNotMatch(withImg, /Monthly capacity on RBP/);
+  assert.ok(withImg.indexOf("cid:bookings") > withImg.indexOf("Net into Serbia"));
+});
