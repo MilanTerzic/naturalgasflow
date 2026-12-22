@@ -691,8 +691,8 @@ export interface MonthlyCapacity {
     sub?: string;
     reverse?: boolean;
     byMonth: Record<string, number | null>;
-    /** Clearing premium over reserve for the newest month, %. */
-    premium?: number | null;
+    /** Capacity offered for the newest month, mcm/d; null when not offered or not known. */
+    offered?: number | null;
   }>;
 }
 

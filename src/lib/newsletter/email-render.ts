@@ -214,26 +214,36 @@ function storageRow(s: StorageSiteView, unit: "mcm" | "%") {
   return `<tr>${cell(`<b>${e(s.label)}</b><br>${muted(`${e(s.source)} · ${dm(s.date)}`, 10)}`, "left")}${cell(unit === "mcm" ? fx(s.stock, 0) : "—")}${cell(ok(s.pctFull) ? `${s.pctFull.toFixed(1)}%` : "—")}${cell(unit === "mcm" ? sgn(s.weekChange, 0) : `${sgn(s.weekChange, 1)} pp`)}${cell(ok(s.withdrawal) ? fx(s.withdrawal, 2) : "—")}${cell(`<span style="color:${C.accent};letter-spacing:-1px;">${sparkline(s.spark)}</span>`, "right", "", "c hm")}${cell(badge(s.badge), "right")}</tr>`;
 }
 
-/** Cell shading for booked volumes (classic Outlook fallback): card colour towards the fill colour, by share of the max. */
-function heat(share: number, reverse = false) {
-  const t = Math.max(0, Math.min(1, share)) * 0.75 + 0.15;
-  const [r, g, b2] = reverse ? [0x6d, 0x3f, 0xa8] : [0x2b, 0x57, 0x97];
-  const mix = (a: number, z: number) => Math.round(a + (z - a) * t);
-  return `#${[mix(0x11, r), mix(0x1b, g), mix(0x25, b2)].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
-}
-
+/** Height in px of a booked-volume column at the table's maximum. */
+const BAR_MAX = 40;
 /**
- * Booked-volume cell drawn as a column: the fill rises from the bottom to `share` of the cell
- * height (blue = flow, purple = reverse; at least 6% so a small booking stays visible). Both
- * gradient stops are opaque, so clients that draw it never show the bgcolor; classic Outlook
- * ignores gradients and falls back to that bgcolor, a shade scaled by the same share.
+ * Booked-volume cell drawn as a column standing on the row's bottom line: height = share of
+ * the table's maximum (blue = flow, purple = reverse; at least 2 px). Built from nested table
+ * cells with a height and a bgcolor, not a CSS gradient, because Outlook drops gradients. The
+ * figure sits inside the column when it fits, otherwise right above it.
  */
-function fillCell(v: number, max: number, reverse: boolean | undefined, style: string) {
-  const share = v / (max || 1);
-  const p = Math.round(Math.max(6, Math.min(100, share * 100)));
+function barCell(v: number, max: number, reverse: boolean | undefined, font: string) {
+  const h = Math.max(2, Math.round(Math.min(1, v / (max || 1)) * BAR_MAX));
   const fill = reverse ? "#6D3FA8" : "#2B5797";
   // Booked but below 0.005 mcm/d: say so instead of a misleading 0.00.
-  return `<td class="tv" align="right" bgcolor="${heat(share, reverse)}" style="${style}background-image:linear-gradient(to top,${fill} ${p}%,${C.bg} ${p}%);background-origin:border-box;">${v < 0.005 ? "&lt;0.01" : v.toFixed(2)}</td>`;
+  const figure = v < 0.005 ? "&lt;0.01" : v.toFixed(2);
+  const num = `class="tb" align="right" valign="top"`;
+  const css = `${font}line-height:14px;padding:1px 2px 0;`;
+  const rows =
+    h >= 18
+      ? `<tr><td ${num} height="${h}" bgcolor="${fill}" style="${css}">${figure}</td></tr>`
+      : `<tr><td ${num} style="${css}">${figure}</td></tr><tr><td height="${h}" bgcolor="${fill}" style="font-size:1px;line-height:${h}px;mso-line-height-rule:exactly;">&nbsp;</td></tr>`;
+  return `<td valign="bottom" style="padding:0;border-bottom:1px solid ${C.border};"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${rows}</table></td>`;
+}
+
+/** Booked as % of offered; never rounded to 0% or 100% when it is not exactly that. */
+export function offeredShare(booked: number | null | undefined, offered: number | null | undefined) {
+  if (!ok(offered) || offered <= 0) return null;
+  const p = ((ok(booked) ? booked : 0) / offered) * 100;
+  if (p > 0 && p < 1) return "&lt;1%";
+  // Both figures are rounded to 0.0001 mcm/d, so a sold-out auction can be off by that much.
+  if (p >= 99.5 && offered - (booked ?? 0) > 0.0002) return "&gt;99%";
+  return `${Math.round(p)}%`;
 }
 
 /** RBP day-ahead tracker: lines × gas days, every point's flow direction on both sides. */
@@ -254,7 +264,7 @@ function trackerTable(t: BookingTracker) {
       const vals = l.values
         .map((v) =>
           ok(v) && v > 0
-            ? fillCell(v, t.max, l.reverse, `font-size:11px;padding:6px 2px;border-bottom:1px solid ${C.border};`)
+            ? barCell(v, t.max, l.reverse, "font-size:11px;")
             : `<td class="tv" align="right" style="font-size:11px;padding:6px 2px;border-bottom:1px solid ${C.border};color:#3B4B5B;">·</td>`,
         )
         .join("");
@@ -278,7 +288,7 @@ function trackerTable(t: BookingTracker) {
       : "") +
     table(`<tr>${th("Point · side", "left")}${t.days.map(dayHead).join("")}</tr>${rows}${total}`) +
     note(
-      `Blue = flow direction, purple ↩ = reverse. Fill height = booked volume on one common scale; · = no daily booking. Each border side is its own auction; a bundled product shows on both sides, the total counts each point and direction once (larger side). Within-day auctions and long-term contracts are not included.${status}`,
+      `Blue = flow direction, purple ↩ = reverse. Column height = booked volume on one common scale; · = no daily booking. Each border side is its own auction; a bundled product shows on both sides, the total counts each point and direction once (larger side). Within-day auctions and long-term contracts are not included.${status}`,
     )
   );
 }
@@ -286,7 +296,11 @@ function trackerTable(t: BookingTracker) {
 /** Capacity booked in RBP monthly auctions; only borders with a booking are listed. */
 function monthlyTable(m: MonthlyCapacity) {
   const latest = m.months[m.months.length - 1];
-  const showPrem = m.lines.some((l) => l.premium != null);
+  const showShare = m.lines.some((l) => ok(l.offered));
+  const share = (l: MonthlyCapacity["lines"][number]) => {
+    const p = offeredShare(l.byMonth[latest.key], l.offered);
+    return p === null ? muted("·") : `<b>${p}</b><br>${muted(`of ${l.offered! < 0.005 ? "&lt;0.01" : l.offered!.toFixed(2)}`, 10)}`;
+  };
   const max = Math.max(0.01, ...m.lines.flatMap((l) => Object.values(l.byMonth).filter(ok)));
   const rows = m.lines
     .map(
@@ -297,9 +311,9 @@ function monthlyTable(m: MonthlyCapacity) {
             // Same column fill as the daily tracker, on one scale across the table.
             if (!(ok(v) && v > 0))
               return `<td class="tv" align="right" style="font-size:12px;padding:6px 4px;border-bottom:1px solid ${C.border};color:#3B4B5B;">·</td>`;
-            return fillCell(v, max, l.reverse, `font-size:12px;font-weight:600;padding:6px 4px;border-bottom:1px solid ${C.border};`);
+            return barCell(v, max, l.reverse, "font-size:12px;font-weight:600;");
           })
-          .join("")}${showPrem ? cell(l.premium == null ? muted("·") : l.premium === 0 ? "reserve" : `+${l.premium.toFixed(1)}%`, "right", `font-size:11px;color:${C.muted};`) : ""}</tr>`,
+          .join("")}${showShare ? cell(share(l), "right", "font-size:12px;line-height:15px;") : ""}</tr>`,
     )
     .join("");
   return (
@@ -309,9 +323,9 @@ function monthlyTable(m: MonthlyCapacity) {
       ? `<div style="font-size:12px;color:${C.warn};margin:2px 0 4px;">RBP could not be read for ${e(m.incomplete.join(", "))}: monthly bookings may be incomplete.</div>`
       : "") +
     (m.lines.length ? table(
-      `<tr>${th("Point · side", "left")}${m.months.map((mo) => th(e(mo.label))).join("")}${showPrem ? th(`Prem. ${e(latest.label)}`) : ""}</tr>${rows}`,
+      `<tr>${th("Point · side", "left")}${m.months.map((mo) => th(e(mo.label))).join("")}${showShare ? th(`${e(latest.label)} % of offer`) : ""}</tr>${rows}`,
     ) : "") +
-    note("Fill height = booked volume, on this table's own scale. Allocated capacity in force for the whole month; only borders with a booking. Premium = clearing price over reserve.")
+    note("Column height = booked volume, on this table's own scale. Allocated capacity in force for the whole month; only borders with a booking. % of offer = booked share of the capacity offered in the newest month's auction; · = not offered or not published.")
   );
 }
 
@@ -603,7 +617,7 @@ export function renderEmail(b: Brief, opt: EmailOptions): { html: string; text: 
 <meta name="supported-color-schemes" content="dark">
 <title>${e(b.subject)}</title>
 <!--[if mso]><style>table,td,div,p,a,span{font-family:Segoe UI,Arial,sans-serif !important;}</style><![endif]-->
-<style>@media (max-width:480px){.kpi{max-width:49% !important;min-width:0 !important;}.hm{display:none !important;}.c{padding:5px 3px !important;}.tv{font-size:10px !important;padding:5px 1px !important;}.wrap{padding-left:10px !important;padding-right:10px !important;}}</style>
+<style>@media (max-width:480px){.kpi{max-width:49% !important;min-width:0 !important;}.hm{display:none !important;}.c{padding:5px 3px !important;}.tv{font-size:10px !important;padding:5px 1px !important;}.tb{font-size:10px !important;padding:1px 1px 0 !important;}.wrap{padding-left:10px !important;padding-right:10px !important;}}</style>
 </head>
 <body style="margin:0;padding:0;background:${C.bg};" bgcolor="${C.bg}">
 <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:${C.bg};">${e(b.preheader)}&#8199;&#65279;&#847;&#8199;&#65279;&#847;&#8199;&#65279;&#847;</div>
@@ -664,7 +678,7 @@ export function renderText(b: Brief): string {
     if (b.monthly?.lines.length) {
       L.push(`Monthly bookings (RBP), ${b.monthly.months.map((m) => m.label).join(" | ")}:`);
       for (const l of b.monthly.lines)
-        L.push(`  ${l.label}${l.sub ? ` (${l.sub})` : ""}: ${b.monthly.months.map((m) => (ok(l.byMonth[m.key]) ? l.byMonth[m.key]!.toFixed(2) : "·")).join(" | ")}`);
+        L.push(`  ${l.label}${l.sub ? ` (${l.sub})` : ""}: ${b.monthly.months.map((m) => (ok(l.byMonth[m.key]) ? l.byMonth[m.key]!.toFixed(2) : "·")).join(" | ")}${ok(l.offered) ? ` · ${offeredShare(l.byMonth[b.monthly.months.at(-1)!.key], l.offered)!.replace("&lt;", "<").replace("&gt;", ">")} of ${l.offered.toFixed(2)} offered` : ""}`);
     }
   }
   if (has("demand")) {

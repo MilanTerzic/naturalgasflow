@@ -1271,7 +1271,7 @@ function Newsletter({ today, token, record }: { today: string; token: string; re
           sub: `${l.tso}${l.side ? ` · ${l.side} side` : ""}`,
           reverse: l.reverse,
           byMonth: Object.fromEntries(months.map((m) => [m, l.byMonth[m] ?? null])),
-          premium: l.premiumByMonth[months[months.length - 1]] ?? null,
+          offered: l.offeredByMonth[months[months.length - 1]] ?? null,
         })),
     };
   })();
