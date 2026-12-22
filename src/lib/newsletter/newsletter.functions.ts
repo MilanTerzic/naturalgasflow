@@ -161,6 +161,94 @@ export const listNewsletterD1Forecasts = createServerFn({ method: "POST" })
     return { rows: [...best.values()] };
   });
 
+// --- Demand forecast vintages -------------------------------------------------------------
+
+export interface DemandVintage {
+  made_on: string;
+  byDay: Record<string, number>;
+}
+
+/**
+ * Stores today's demand forecast curve once (insert-only): an existing vintage for the same
+ * made_on and target day is kept, so retries and re-renders never overwrite what was sent.
+ * Only the real current day is stored, and only when the sender asks for it (production run).
+ * A missing table (migration not applied) is reported, not thrown.
+ */
+export const saveNewsletterDemandVintage = createServerFn({ method: "POST" })
+  .inputValidator(
+    (data: {
+      token?: string;
+      made_on: string;
+      model_version: string;
+      rows: Array<{ target_day: string; demand_mcm: number | null; temperature_c: number | null }>;
+    }) => ({
+      token: String(data?.token ?? ""),
+      made_on: String(data?.made_on ?? ""),
+      model_version: String(data?.model_version ?? "").slice(0, 80),
+      rows: (Array.isArray(data?.rows) ? data.rows : []).slice(0, 15).map((r) => ({
+        target_day: String(r?.target_day ?? ""),
+        demand_mcm: numOrNull(r?.demand_mcm),
+        temperature_c: numOrNull(r?.temperature_c),
+      })),
+    }),
+  )
+  .handler(async ({ data }) => {
+    if (!(await tokenMatches(data.token))) throw new Error("Invalid newsletter link");
+    if (!ISO_DAY.test(data.made_on)) throw new Error("Invalid gas day");
+    if (data.made_on !== belgradeToday()) return { saved: 0, reason: "not today" };
+    const rows = data.rows
+      .filter((r) => ISO_DAY.test(r.target_day) && r.target_day >= data.made_on && r.demand_mcm !== null)
+      .map((r) => ({
+        made_on: data.made_on,
+        target_day: r.target_day,
+        horizon: Math.round(
+          (Date.parse(`${r.target_day}T00:00:00Z`) - Date.parse(`${data.made_on}T00:00:00Z`)) /
+            86_400_000,
+        ),
+        demand_mcm: r.demand_mcm,
+        temperature_c: r.temperature_c,
+        model_version: data.model_version || "unknown",
+      }));
+    if (!rows.length) return { saved: 0, reason: "no forecast" };
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const db = supabaseAdmin as any;
+    const { error } = await db
+      .from("newsletter_demand_vintages")
+      .upsert(rows, { onConflict: "made_on,target_day", ignoreDuplicates: true });
+    if (error) return { saved: 0, reason: error.message };
+    return { saved: rows.length };
+  });
+
+/** The latest stored demand curve made before `before` (the previous issue); null when none. */
+export const listNewsletterDemandVintage = createServerFn({ method: "POST" })
+  .inputValidator((data: { token?: string; before: string }) => ({
+    token: String(data?.token ?? ""),
+    before: String(data?.before ?? ""),
+  }))
+  .handler(async ({ data }): Promise<{ vintage: DemandVintage | null; error?: string }> => {
+    if (!(await tokenMatches(data.token))) throw new Error("Invalid newsletter link");
+    if (!ISO_DAY.test(data.before)) throw new Error("Invalid gas day");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const db = supabaseAdmin as any;
+    const { data: rows, error } = await db
+      .from("newsletter_demand_vintages")
+      .select("made_on,target_day,demand_mcm")
+      .lt("made_on", data.before)
+      .gte("target_day", data.before)
+      .order("made_on", { ascending: false })
+      .limit(30);
+    if (error) return { vintage: null, error: error.message };
+    const latest = rows?.[0]?.made_on ? String(rows[0].made_on) : null;
+    if (!latest) return { vintage: null };
+    const byDay: Record<string, number> = {};
+    for (const r of rows ?? [])
+      if (String(r.made_on) === latest && numOrNull(r.demand_mcm) !== null)
+        byDay[String(r.target_day)] = Number(r.demand_mcm);
+    return { vintage: { made_on: latest, byDay } };
+  });
+
 // --- AI news brief ---------------------------------------------------------------------------
 
 export type NewsBrief = {

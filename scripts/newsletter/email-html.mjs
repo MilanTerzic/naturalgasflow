@@ -17,6 +17,20 @@ export const escapeHtml = (s) =>
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c],
   );
 
+/**
+ * The page-built email with only the images that were actually captured: an <img> whose cid
+ * has no screenshot is removed, so a failed capture never shows as a broken image.
+ * @param {{html: string, text: string}} email
+ * @param {Array<{id: string}>} images
+ */
+export function withImages(email, images) {
+  const have = new Set(images.map((i) => i.id));
+  const html = email.html.replace(/<img\b[^>]*src="cid:([^"]+)"[^>]*>/g, (tag, id) =>
+    have.has(id) ? tag : "",
+  );
+  return { html, text: String(email.text ?? "") };
+}
+
 /** Section list in email order: from the page metadata, else the fallback list. */
 export function sectionList(info, fallback) {
   if (Array.isArray(info?.sections) && info.sections.length) {

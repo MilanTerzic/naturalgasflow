@@ -1,0 +1,115 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { assembleBrief } from "../src/lib/newsletter/brief.ts";
+import { renderEmail, sparkline } from "../src/lib/newsletter/email-render.ts";
+import { demandChartSvg } from "../src/lib/newsletter/demand-chart.ts";
+import { withImages } from "../scripts/newsletter/email-html.mjs";
+import { D1, FLOW_DAY, TODAY, fixtureParts } from "./fixtures/newsletter-brief-input.mjs";
+
+const make = (over = {}) =>
+  assembleBrief({
+    today: TODAY,
+    deliveryDay: D1,
+    flowDay: FLOW_DAY,
+    flowComplete: true,
+    domestic: 0.5,
+    news: [],
+    gasToPower: null,
+    critical: [],
+    dataStatus: [],
+    model: { demand: "HDD model", weather: "Belgrade daily mean temperature" },
+    ...fixtureParts(),
+    ...over,
+  });
+const render = (b = make(), opt = {}) =>
+  renderEmail(b, { dashboardUrl: "https://app.example/", images: { demandChart: true, map: true }, ...opt });
+
+test("email: compact, email-safe, numbered sections without §", () => {
+  const { html } = render();
+  assert.ok(Buffer.byteLength(html) < 90_000, `html ${Buffer.byteLength(html)} B`);
+  assert.doesNotMatch(html, /<script|display:\s*grid|@import|<link /i);
+  assert.doesNotMatch(html, /§/);
+  for (const n of ["01", "02", "03", "04", "05", "06", "07", "08"]) assert.match(html, new RegExp(`>${n}<`));
+  assert.doesNotMatch(html, />09</); // no news: section hidden, no "no news" text
+  assert.doesNotMatch(html, /no news/i);
+  assert.match(html, /SERBIA GAS DAILY/);
+  assert.match(html, /Tuesday, 22 December 2026/);
+  assert.match(html, /<!--\[if mso\]>/);
+  assert.match(html, /bgcolor="#0B1118"/);
+});
+
+test("email: header keeps publication, flow, price and demand dates apart", () => {
+  const { html } = render();
+  assert.match(html, /Flows: gas day Sun 20 Dec/);
+  assert.match(html, /Prices: delivery Wed 23 Dec/);
+  assert.match(html, /Demand: Tue 22 Dec – Mon 28 Dec/);
+});
+
+test("email: key figures present as text (readable with images blocked)", () => {
+  const { html } = render();
+  for (const v of ["10.1", "9.50", "67.82", "68.41", "72.14", "68.94", "+19%", "13.2", "81"]) assert.ok(html.includes(v), v);
+  assert.match(html, /alt="Forecast Serbian gas demand/);
+  assert.match(html, /PROVISIONAL/);
+});
+
+test("email: missing, pending and unavailable are distinct from zero", () => {
+  const { html } = render();
+  assert.match(html, /pending/); // Kalotina D+1 day-ahead not yet published
+  assert.match(html, />n\/a</); // KKD2 RBP not readable
+  assert.match(html, /none/); // Kireevo: no daily booking (not "no supply")
+  assert.match(html, /not no supply/);
+  assert.doesNotMatch(html, /<b>HEnEx<\/b>/); // hub without a price is left out, not shown as 0
+});
+
+test("email: images only when captured; no dashboard button without a URL; no token", () => {
+  const { html } = render(make(), { dashboardUrl: null, images: { demandChart: false, map: false } });
+  assert.doesNotMatch(html, /cid:/);
+  assert.doesNotMatch(html, /Open full dashboard/);
+  const withUrl = render().html;
+  assert.match(withUrl, /href="https:\/\/app\.example\/"/);
+  assert.doesNotMatch(withUrl, /token=/);
+  const stripped = withImages({ html: withUrl, text: "t" }, [{ id: "demand-chart" }]);
+  assert.match(stripped.html, /cid:demand-chart/);
+  assert.doesNotMatch(stripped.html, /cid:map-flows/);
+});
+
+test("email: news shown (max three, escaped) and critical warnings always on top", () => {
+  const news = [1, 2, 3].map((k) => ({
+    title: `<b>Headline ${k}</b>`,
+    source: "Src",
+    link: `https://n.example/${k}`,
+    implication: "Tighter BG supply.",
+  }));
+  const { html, text } = render(make({ news, critical: ["RBP read failed for Kalotina."] }));
+  assert.match(html, />09</);
+  assert.match(html, /&lt;b&gt;Headline 1&lt;\/b&gt;/);
+  assert.doesNotMatch(html, /<b>Headline 1<\/b>/);
+  // (the preheader at the very top repeats the lead signal; compare within the signal list)
+  assert.ok(html.indexOf("RBP read failed") < html.lastIndexOf("Demand rises"));
+  assert.match(text, /!! RBP read failed for Kalotina\./);
+});
+
+test("plain text: every section with its figures", () => {
+  const { text } = render();
+  assert.match(text, /^SERBIA GAS DAILY/);
+  assert.match(text, /02 SERBIAN DEMAND OUTLOOK/);
+  assert.match(text, /Required net imports\s+9\.50/);
+  assert.match(text, /> HU → RS via KKD1\s+67\.82/);
+  assert.match(text, /peak 13\.2 on 27 Dec \(\+55% vs today\)/);
+});
+
+test("demand chart: bars, temperature line, D+1 and peak annotated, 7-day reference", () => {
+  const svg = demandChartSvg(make().demand);
+  assert.match(svg, /^<svg/);
+  assert.equal((svg.match(/<rect x=/g) ?? []).length, 7);
+  assert.match(svg, /peak 13\.2/);
+  assert.match(svg, /D\+1/);
+  assert.match(svg, /<polyline/);
+  assert.match(svg, /prev\. 7-day avg 8\.9/);
+});
+
+test("sparkline: scaled blocks, empty for fewer than two points", () => {
+  assert.equal(sparkline([1, 2, 3]), "▁▅█");
+  assert.equal(sparkline([5]), "");
+  assert.equal(sparkline([2, 2]), "▄▄");
+});

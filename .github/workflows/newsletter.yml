@@ -20,6 +20,11 @@ on:
         required: false
         type: boolean
         default: false
+      preview:
+        description: "Render only: upload the email (HTML, text, images) as an artifact, send nothing"
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: gas-newsletter
@@ -81,8 +86,15 @@ jobs:
           NEWSLETTER_TO: ${{ vars.NEWSLETTER_TO || secrets.NEWSLETTER_TO }}
           TEST_TO: ${{ inputs.test_to }}
           FORCE: ${{ inputs.force }}
+          PREVIEW: ${{ inputs.preview }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node send.mjs
+      - uses: actions/upload-artifact@v4
+        if: inputs.preview && always()
+        with:
+          name: gas-newsletter-preview-${{ github.run_id }}
+          path: scripts/newsletter/preview/
+          retention-days: 7
       - name: Record today's issue as sent
         if: steps.send.outputs.sent == 'true'
         run: echo "${{ steps.send.outputs.recipients }} recipients" > sent.txt
