@@ -4,8 +4,8 @@
 //
 // Email-client rules followed here: table layout, inline styles, bgcolor attributes (Outlook
 // ignores CSS backgrounds), an MSO-only fixed-width wrapper, no CSS grid, no web fonts, no
-// scripts. KPI cards are inline-block "hybrid" columns: three per row on desktop, two on
-// phones. Bars are table cells with a width and a background colour; trends are Unicode
+// scripts. KPI cards sit in a plain two-column table, so the layout survives Outlook
+// forwards. Bars are table cells with a width and a background colour; trends are Unicode
 // sparklines, so every figure stays readable when images are blocked. Only the demand chart
 // and the flow map are images (cid: attachments added by the sender).
 
@@ -149,13 +149,20 @@ ${delta}
 }
 
 function kpiGrid(kpis: KpiCard[]) {
-  // Hybrid columns: inline-block cards (3 per row at 720 px, 2 on phones); MSO gets a table.
-  const colW = Math.floor(INNER / 3);
-  const cards = kpis.map(
-    (k, i) =>
-      `${i % 3 === 0 && i > 0 ? "<!--[if mso]></tr><tr><![endif]-->" : ""}<!--[if mso]><td width="${colW}" valign="top"><![endif]--><div class="kpi" style="display:inline-block;vertical-align:top;width:100%;max-width:${colW - 1}px;min-width:160px;"><div style="padding:3px;">${card(kpiCard(k))}</div></div><!--[if mso]></td><![endif]-->`,
-  );
-  return `<div style="font-size:0;text-align:left;"><!--[if mso]><table role="presentation" width="${INNER}" cellpadding="0" cellspacing="0" border="0"><tr><![endif]-->${cards.join("")}<!--[if mso]></tr></table><![endif]--></div>`;
+  // A plain two-column table, not hybrid inline-block divs behind <!--[if mso]> comments:
+  // Outlook strips conditional comments and <style> when a message is forwarded, and its Word
+  // engine ignores max-width on divs, so hybrid cards collapsed to one per row in forwards.
+  // A table keeps the same two columns everywhere: desktop, phone, and forwarded copies.
+  const rows: string[] = [];
+  for (let i = 0; i < kpis.length; i += 2) {
+    const pair = kpis.slice(i, i + 2);
+    rows.push(
+      `<tr>${pair
+        .map((k) => `<td class="kpi" width="50%" valign="top" style="width:50%;padding:3px;vertical-align:top;">${card(kpiCard(k))}</td>`)
+        .join("")}${pair.length < 2 ? `<td width="50%" style="width:50%;padding:3px;">&nbsp;</td>` : ""}</tr>`,
+    );
+  }
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;table-layout:fixed;width:100%;">${rows.join("")}</table>`;
 }
 
 const SIGNAL_MARK: Record<Signal["level"], [string, string]> = {
@@ -617,7 +624,7 @@ export function renderEmail(b: Brief, opt: EmailOptions): { html: string; text: 
 <meta name="supported-color-schemes" content="dark">
 <title>${e(b.subject)}</title>
 <!--[if mso]><style>table,td,div,p,a,span{font-family:Segoe UI,Arial,sans-serif !important;}</style><![endif]-->
-<style>@media (max-width:480px){.kpi{max-width:49% !important;min-width:0 !important;}.hm{display:none !important;}.c{padding:5px 3px !important;}.tv{font-size:10px !important;padding:5px 1px !important;}.tb{font-size:10px !important;padding:1px 1px 0 !important;}.wrap{padding-left:10px !important;padding-right:10px !important;}}</style>
+<style>@media (max-width:480px){.hm{display:none !important;}.c{padding:5px 3px !important;}.tv{font-size:10px !important;padding:5px 1px !important;}.tb{font-size:10px !important;padding:1px 1px 0 !important;}.wrap{padding-left:10px !important;padding-right:10px !important;}}</style>
 </head>
 <body style="margin:0;padding:0;background:${C.bg};" bgcolor="${C.bg}">
 <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:${C.bg};">${e(b.preheader)}&#8199;&#65279;&#847;&#8199;&#65279;&#847;&#8199;&#65279;&#847;</div>
