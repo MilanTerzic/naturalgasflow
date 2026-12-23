@@ -209,3 +209,14 @@ test("share of offered: no rounding to 0% or 100%, unknown offer is not 0%", () 
   assert.equal(offeredShare(2.3295, 2.3295), "100%");
   assert.equal(offeredShare(1, null), null);
 });
+
+test("email: snapshot KPI cards are a two-column table that survives an Outlook forward", () => {
+  const { html } = render();
+  // A forward drops conditional comments and <style>; the cards must still pair up.
+  const fw = html.replace(/<!--\[if mso\]>[\s\S]*?<!\[endif\]-->/g, "").replace(/<style>[\s\S]*?<\/style>/g, "");
+  const kpiCells = fw.match(/<td class="kpi"/g) ?? [];
+  assert.equal(kpiCells.length, make().kpis.length);
+  assert.doesNotMatch(html, /class="kpi"[^>]*display:inline-block/);
+  assert.doesNotMatch(html, /<!--\[if mso\]><td width="\d+" valign="top">/);
+  assert.match(fw, /<td class="kpi" width="50%"/);
+});
